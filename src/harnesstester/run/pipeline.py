@@ -19,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 from harnesstester import __version__, evaluators
 from harnesstester.config.expand import expand
 from harnesstester.config.loader import LoadedExperiment
+from harnesstester.config.models import AgentSpec
 from harnesstester.config.yaml_io import write_yaml
 from harnesstester.errors import ExitCode
 from harnesstester.evaluators.base import Evaluator, TrialContext
@@ -32,6 +33,7 @@ from harnesstester.run.records import (
     TrialStatus,
     utcnow,
 )
+from harnesstester.secrets_env import find_secrets, mask_tree, merged_environ, secret_values
 from harnesstester.storage.base import ResultSink
 from harnesstester.storage.files import FileStore
 
@@ -88,6 +90,37 @@ def run_log(run_dir: Path) -> Iterator[None]:
         handler.close()
 
 
+def harness_versions(
+    executor: Executor, agents: Sequence[AgentSpec], records: Sequence[TrialRecord]
+) -> dict[str, dict[str, str | None]]:
+    """Pinned and installed harness CLI versions per harness (FR-RUN-10)."""
+    out: dict[str, dict[str, str | None]] = {}
+    for agent in agents:
+        installed = sorted(
+            {
+                r.harness_version
+                for r in records
+                if r.agent.harness == agent.harness and r.harness_version
+            }
+        )
+        out[agent.harness] = {
+            "pinned": executor.pinned_version(agent.harness, agent.args),
+            "installed": ", ".join(installed) or None,
+        }
+    return out
+
+
+def scrub_secrets(run_dir: Path, env_names: Sequence[str]) -> list[Path]:
+    """Mask known secret values in the run tree, then verify none remain (NFR-3, AC-M1-5)."""
+    environ = merged_environ()
+    values = secret_values(env_names, environ)
+    mask_tree(run_dir, values)
+    leaks = find_secrets(run_dir, values)
+    for path in leaks:
+        log.error("secret value still present in %s", path)
+    return leaks
+
+
 def run_experiment(
     loaded: LoadedExperiment,
     executor: Executor,
@@ -99,12 +132,14 @@ def run_experiment(
     now: datetime | None = None,
 ) -> RunResult:
     config = loaded.config
+    executor.preflight()  # raises InfraError before anything is written (exit code 3)
     run_dir, run_id = layout.create_run_dir(config.results_dir, config.name, layout.new_run_id(now))
     store = FileStore(run_dir)
     all_sinks: list[ResultSink] = [store, *sinks]
 
     with run_log(run_dir):
         write_yaml(loaded.resolved_dict(), run_dir / layout.RESOLVED_CONFIG)
+        write_yaml(loaded.profile.model_dump(mode="json"), run_dir / layout.RESOLVED_PROFILE)
         trials = expand(config, only=only)
         log.info("run %s: %d trials, executor %s", run_id, len(trials), executor.name)
         record = RunRecord(
@@ -127,6 +162,7 @@ def run_experiment(
             concurrency=concurrency or config.concurrency,
         )
         records = executor.run(trials, run_dir, ctx)
+        record.harness_versions = harness_versions(executor, config.agents, records)
         for rec in records:
             for sink in all_sinks:
                 sink.write_trial(rec)
@@ -140,8 +176,9 @@ def run_experiment(
         record.evaluator_errors = summary.errors
         record.finished_at = utcnow()
         store.write_run(record)
+        leaks = scrub_secrets(run_dir, [n for a in config.agents for n in a.env])
 
-    failed = any(r.status.failed for r in records) or summary.errors > 0
+    failed = any(r.status.failed for r in records) or summary.errors > 0 or bool(leaks)
     return RunResult(
         run_dir=run_dir,
         record=record,

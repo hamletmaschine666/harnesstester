@@ -40,3 +40,7 @@ class ConfigError(Exception):
     def __init__(self, errors: list[FieldError]) -> None:
         self.errors = errors
         super().__init__("\n".join(e.format() for e in errors))
+
+
+class InfraError(Exception):
+    """Docker, Harbor or a required service is unavailable (exit code 3)."""

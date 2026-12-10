@@ -8,6 +8,7 @@ from pathlib import Path
 RUN_ID_FORMAT = "%Y-%m-%dT%H-%M-%SZ"
 
 RESOLVED_CONFIG = "experiment.resolved.yaml"
+RESOLVED_PROFILE = "profile.resolved.yaml"
 RUN_RECORD = "run.json"
 RUN_LOG = "run.log"
 HARBOR_DIR = "harbor"

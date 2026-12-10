@@ -8,6 +8,8 @@ from typer.testing import CliRunner
 
 from harnesstester import __version__
 from harnesstester.cli import app
+from harnesstester.errors import InfraError
+from harnesstester.executors.harbor import HarborExecutor
 from tests.conftest import EXAMPLE_CONFIG
 
 MakeConfig = Callable[..., Path]
@@ -73,10 +75,21 @@ def test_stub_commands(args: list[str]) -> None:
     assert "not implemented yet (milestone M1)" in result.stderr
 
 
-def test_run_with_harbor_not_implemented(make_config: MakeConfig) -> None:
-    result = runner.invoke(app, ["run", str(make_config())])
+def test_run_infra_error_exit_3(make_config: MakeConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(self: HarborExecutor) -> None:
+        raise InfraError("Docker is not available")
+
+    monkeypatch.setattr(HarborExecutor, "preflight", fail)
+    result = runner.invoke(app, ["run", "--yes", str(make_config())])
+    assert result.exit_code == 3
+    assert "Docker is not available" in result.stderr
+
+
+def test_run_asks_for_confirmation(make_config: MakeConfig) -> None:
+    path = make_config(repeats=4)
+    result = runner.invoke(app, ["run", "--executor", "fake", str(path)], input="n\n")
     assert result.exit_code == 1
-    assert "not implemented" in result.stderr
+    assert "Run 8 trials" in result.output
 
 
 def test_run_dry_run_prints_plan(make_config: MakeConfig) -> None:
@@ -87,7 +100,7 @@ def test_run_dry_run_prints_plan(make_config: MakeConfig) -> None:
 
 def test_run_fake_executor(make_config: MakeConfig, workdir: Path) -> None:
     path = make_config(evaluators=[{"type": "fake"}])
-    result = runner.invoke(app, ["run", "--executor", "fake", str(path)])
+    result = runner.invoke(app, ["run", "--yes", "--executor", "fake", str(path)])
     assert result.exit_code == 0, result.output
     assert "Trials: 6 (0 failed)" in result.stdout
     assert len(list((workdir / "results" / "exp").iterdir())) == 1

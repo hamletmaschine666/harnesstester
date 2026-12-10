@@ -8,10 +8,10 @@ trial layout of spec section 3.4 (workspace/, trajectory.json, logs/) and return
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from harnesstester.config.expand import TrialSpec
 from harnesstester.config.models import ExperimentConfig
@@ -44,4 +44,12 @@ class Executor(ABC):
 
     def version(self) -> str | None:
         """Version of the backend (e.g. Harbor), recorded in run.json."""
+        return None
+
+    def preflight(self) -> None:
+        """Check the backend is usable; raise ``InfraError`` if not (exit code 3)."""
+        return None
+
+    def pinned_version(self, harness: str, args: Mapping[str, Any]) -> str | None:
+        """Harness CLI version this executor requests for an agent spec (FR-RUN-10)."""
         return None

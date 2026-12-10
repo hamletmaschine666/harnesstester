@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -11,7 +12,7 @@ import typer
 from harnesstester import __version__
 from harnesstester.config.expand import expand, judges_per_trial
 from harnesstester.config.loader import LoadedExperiment, load_experiment
-from harnesstester.errors import ConfigError, ExitCode
+from harnesstester.errors import ConfigError, ExitCode, InfraError
 from harnesstester.executors.base import Executor
 from harnesstester.executors.fake import FakeExecutor
 from harnesstester.executors.harbor import HarborExecutor
@@ -24,6 +25,9 @@ app = typer.Typer(
 )
 
 EXECUTORS: dict[str, type[Executor]] = {"harbor": HarborExecutor, "fake": FakeExecutor}
+CONFIRM_ENV = "HARNESSTESTER_CONFIRM_TRIALS"
+DEFAULT_CONFIRM_TRIALS = 6
+"""Ask before running more trials than this unless --yes (NFR-7)."""
 
 ExperimentArg = Annotated[
     Path,
@@ -156,12 +160,18 @@ def run(
     if dry_run:
         _print_plan(loaded, only=only)
         return
-    if executor_cls is HarborExecutor:
-        _not_implemented("run")
-    del yes  # confirmation above a trial threshold arrives with the real executor (NFR-7, M1)
-    result = run_experiment(
-        loaded, executor_cls(), evaluate=not no_eval, only=only, concurrency=concurrency
-    )
+    trials = expand(loaded.config, only=only)
+    threshold = int(os.environ.get(CONFIRM_ENV, DEFAULT_CONFIRM_TRIALS))
+    if len(trials) > threshold and not yes:
+        judges = judges_per_trial(loaded.config)
+        typer.confirm(f"Run {len(trials)} trials ({len(trials) * judges} judge calls)?", abort=True)
+    try:
+        result = run_experiment(
+            loaded, executor_cls(), evaluate=not no_eval, only=only, concurrency=concurrency
+        )
+    except InfraError as exc:
+        typer.echo(f"infrastructure error: {exc}", err=True)
+        _exit(ExitCode.INFRA_ERROR)
     failed = [t.trial_id for t in result.trials if t.status.failed]
     typer.echo(f"Run folder: {result.run_dir}")
     typer.echo(
