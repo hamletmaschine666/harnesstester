@@ -9,6 +9,7 @@ dependencies = [
     "typer>=0.12",
     "ruamel.yaml>=0.18",
     "harbor==0.28.0",
+    "defusedxml>=0.7.1",
 ]
 
 [project.scripts]
@@ -20,6 +21,7 @@ dev = [
     "pytest-cov>=5",
     "ruff>=0.8",
     "mypy>=1.13",
+    "types-defusedxml>=0.7.0.20260504",
 ]
 
 [build-system]

@@ -18,3 +18,4 @@ judge_exclude: ["target/**"]
 instruction_contract: |
   - Java 21 and Maven. `mvn package` must produce `target/app.jar`.
   - Tests use JUnit 5 and run with `mvn test`.
+cache_dirs: ["/root/.m2"]                          # Maven repository, kept in a named volume

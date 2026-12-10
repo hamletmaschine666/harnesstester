@@ -200,6 +200,7 @@ def evaluate_trials(
 
     With ``force=False`` an evaluator is skipped on trials that already have its scores file.
     """
+    run_dir = run_dir.resolve()
     store = FileStore(run_dir)
     out_sinks: Sequence[ResultSink] = sinks if sinks is not None else [store]
     summary = EvaluationSummary()

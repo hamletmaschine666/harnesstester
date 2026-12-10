@@ -14,6 +14,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
+from harnesstester.containers import ContainerRunner, DockerRunner, Mount, cache_volume
 from harnesstester.profiles.models import ToolchainProfile
 from harnesstester.run.records import Score, ScoreStatus, TrialRecord
 
@@ -37,6 +38,11 @@ class TrialContext:
     task_dir: Path
     profile: ToolchainProfile
     evaluator_name: str
+    runner: ContainerRunner | None = None
+    """Container runner; ``None`` means a real ``DockerRunner`` (tests inject a fake)."""
+    judge_client: Any = None
+    """Judge client for arch_judge; ``None`` means the real LiteLLM client."""
+    experiment: str = ""
 
     @property
     def trial_id(self) -> str:
@@ -53,6 +59,28 @@ class TrialContext:
     @property
     def logs(self) -> Path:
         return self.run_dir / self.trial.paths.logs
+
+    @property
+    def containers(self) -> ContainerRunner:
+        return self.runner if self.runner is not None else DockerRunner()
+
+    def scratch_dir(self) -> Path:
+        """A scratch folder for this trial and evaluator inside the run folder."""
+        path = self.run_dir / ".scratch" / self.trial.trial_id / self.evaluator_name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def cache_mounts(self) -> list[Mount]:
+        return [
+            Mount(cache_volume(self.profile.name, i), target)
+            for i, target in enumerate(self.profile.cache_dirs)
+        ]
+
+    def write_artifact(self, name: str, text: str) -> Path:
+        path = self.artifacts_dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
 
     @property
     def artifacts_dir(self) -> Path:

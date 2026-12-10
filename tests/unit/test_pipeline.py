@@ -4,12 +4,16 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
+from pydantic import BaseModel
 
 from harnesstester.config.loader import LoadedExperiment, load_experiment
 from harnesstester.config.yaml_io import load_yaml
 from harnesstester.errors import ExitCode
+from harnesstester.evaluators.base import Evaluator, TrialContext
+from harnesstester.evaluators.registry import register, unregister
 from harnesstester.executors.fake import FakeExecutor
 from harnesstester.run import layout
 from harnesstester.run.pipeline import RunResult, evaluate_trials, run_experiment
@@ -72,11 +76,22 @@ def test_failing_evaluator_gives_error_score_and_run_continues(make_config: Make
     assert other["fake"][0].status == ScoreStatus.OK
 
 
-def test_not_yet_implemented_evaluator_is_error_score(make_config: MakeConfig) -> None:
-    _, result = _run(make_config, evaluators=[{"type": "build_test"}], repeats=1)
+def test_not_implemented_evaluator_is_error_score(make_config: MakeConfig) -> None:
+    class Unfinished(Evaluator):
+        type: ClassVar[str] = "unfinished_test"
+        version: ClassVar[str] = "0"
+
+        def evaluate(self, ctx: TrialContext, settings: BaseModel) -> list[Score]:
+            raise NotImplementedError("not implemented yet")
+
+    register(Unfinished)
+    try:
+        _, result = _run(make_config, evaluators=[{"type": "unfinished_test"}], repeats=1)
+    finally:
+        unregister("unfinished_test")
     scores = FileStore(result.run_dir).read_scores("goose__openai-model-b__r1")
-    assert scores["build_test"][0].status == ScoreStatus.ERROR
-    assert "not implemented" in (scores["build_test"][0].message or "")
+    assert scores["unfinished_test"][0].status == ScoreStatus.ERROR
+    assert "not implemented" in (scores["unfinished_test"][0].message or "")
     assert result.exit_code == ExitCode.TRIALS_FAILED
 
 

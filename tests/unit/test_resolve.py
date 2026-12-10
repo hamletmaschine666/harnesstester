@@ -3,10 +3,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from harnesstester.evaluators.build_test import BuildTestEvaluator, BuildTestSettings
 from harnesstester.evaluators.builtin import (
     ArchJudgeEvaluator,
-    BuildTestEvaluator,
-    BuildTestSettings,
     SonarqubeEvaluator,
     SonarqubeSettings,
 )

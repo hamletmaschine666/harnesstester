@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from harnesstester.profiles.loader import load_profile
 from tests.conftest import REPO_ROOT
 
 TASK = REPO_ROOT / "tasks" / "stock-events"
@@ -27,9 +28,8 @@ def test_environment_never_references_acceptance() -> None:
 
 def test_instruction_states_profile_contract() -> None:
     instruction = (TASK / "instruction.md").read_text(encoding="utf-8")
-    contract = (REPO_ROOT / "profiles" / "java-maven.yaml").read_text(encoding="utf-8")
-    lines = contract.split("instruction_contract: |", 1)[1].strip().splitlines()
-    for line in lines:
+    profile = load_profile(REPO_ROOT / "profiles", "java-maven")
+    for line in profile.instruction_contract.strip().splitlines():
         assert line.strip() in instruction, line
 
 

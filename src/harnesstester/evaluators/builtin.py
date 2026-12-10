@@ -8,7 +8,7 @@ the pipeline records that as an error score. In M1 each class moves to its own m
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, Literal, NoReturn, Self
+from typing import Any, ClassVar, NoReturn, Self
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
@@ -33,35 +33,6 @@ class _NotYetImplemented(Evaluator):
         raise NotImplementedError(
             f"evaluator '{self.type}' is not implemented yet (milestone {self.milestone})"
         )
-
-
-# --- build_test ------------------------------------------------------------------------------
-class BuildTestSettings(_Settings):
-    image: str = Field(min_length=1)
-    """Overrides the profile's eval_image."""
-    command: list[str] = Field(min_length=1)
-    """Overrides the profile's test_cmd."""
-    junit_reports: str = Field(min_length=1)
-    coverage_report: str = Field(min_length=1)
-    """Overrides the profile's coverage.path."""
-    coverage_format: Literal["jacoco", "cobertura"]
-
-
-@register
-class BuildTestEvaluator(_NotYetImplemented):
-    type = "build_test"
-    version = "0.1.0"
-    settings_model = BuildTestSettings
-
-    @classmethod
-    def profile_defaults(cls, profile: ToolchainProfile) -> dict[str, Any]:
-        return {
-            "image": profile.eval_image,
-            "command": list(profile.test_cmd),
-            "junit_reports": profile.junit_reports,
-            "coverage_report": profile.coverage.path,
-            "coverage_format": profile.coverage.format,
-        }
 
 
 # --- acceptance ------------------------------------------------------------------------------

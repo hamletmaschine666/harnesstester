@@ -56,3 +56,6 @@ class ToolchainProfile(BaseModel):
     judge_exclude: list[str] = Field(default_factory=list)
     instruction_contract: str = Field(min_length=1)
     """Toolchain rules the task's instruction.md must state."""
+    cache_dirs: list[str] = Field(default_factory=list)
+    """Container paths of dependency caches (e.g. /root/.m2), kept in named Docker volumes so
+    evaluators don't download every dependency for every trial (added field)."""
