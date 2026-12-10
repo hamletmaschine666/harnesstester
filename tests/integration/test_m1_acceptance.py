@@ -140,6 +140,7 @@ def test_ac_m1_8_smoke_tasks_and_ac_m1_9_mongo_counts(profile: str, tmp_path: Pa
 BROKEN_EXPERIMENT = """\
 name: broken-workspace
 task: {task}
+results_dir: {results}
 profile: java-maven
 agents:
   - {{ harness: oracle, model: reference }}
@@ -155,7 +156,9 @@ def test_ac_m1_2_non_compiling_trial(tmp_path: Path) -> None:
     _require_sonar_credentials()
     task = REPO_ROOT / "tasks" / "stock-events"
     config = tmp_path / "broken.yaml"
-    config.write_text(BROKEN_EXPERIMENT.format(task=task), encoding="utf-8")
+    config.write_text(
+        BROKEN_EXPERIMENT.format(task=task, results=tmp_path / "results"), encoding="utf-8"
+    )
     code, run_dir = _run(config, "--no-mongo", "--no-eval")
     assert code == 0
     store = FileStore(run_dir)
