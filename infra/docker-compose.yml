@@ -1,0 +1,42 @@
+# Local services for evaluation and storage (spec 2.5, FR-EV-SONAR-3, FR-STORE-3).
+#   docker compose -f infra/docker-compose.yml up -d
+# Linux hosts: SonarQube's Elasticsearch needs `sysctl -w vm.max_map_count=524288`.
+name: harnesstester
+
+services:
+  sonarqube:
+    image: sonarqube:26.12.0.136340-community   # SonarQube Community Build, pinned
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+
+  mongodb:
+    image: mongo:8.0.40   # MongoDB Community Edition, pinned
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  sonarqube_data:
+  sonarqube_extensions:
+  sonarqube_logs:
+  mongodb_data:

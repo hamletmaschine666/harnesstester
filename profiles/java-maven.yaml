@@ -1,0 +1,20 @@
+name: java-maven
+language: java
+agent_base_image: maven:3.9-eclipse-temurin-21     # FROM line for task environments
+eval_image: maven:3.9-eclipse-temurin-21           # build_test, acceptance build, arch_rules
+build_cmd: ["mvn", "-B", "-q", "-DskipTests", "package"]
+test_cmd: ["mvn", "-B", "org.jacoco:jacoco-maven-plugin:prepare-agent", "test", "org.jacoco:jacoco-maven-plugin:report"]
+run_cmd: ["java", "-jar", "target/app.jar"]
+junit_reports: "**/target/surefire-reports/*.xml"
+coverage: { format: jacoco, path: "target/site/jacoco/jacoco.xml" }
+sonar:
+  needs_build: true
+  build_cmd: ["mvn", "-B", "-q", "-DskipTests", "compile"]
+  properties: { sonar.java.binaries: "target/classes" }
+arch_rules: { tool: archunit }                     # rules come from the task or experiment
+mutation: { tool: pit }                            # M2
+judge_include: ["src/main/**", "pom.xml", "README.md"]
+judge_exclude: ["target/**"]
+instruction_contract: |
+  - Java 21 and Maven. `mvn package` must produce `target/app.jar`.
+  - Tests use JUnit 5 and run with `mvn test`.
