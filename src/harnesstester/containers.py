@@ -135,14 +135,16 @@ class DockerRunner:
             args += ["--network", net]
         for m in [*self.options.mounts, *mounts]:
             args += ["-v", m.arg()]
+        child_env = dict(os.environ)
         for k, v in {**self.options.pass_env, **(env or {})}.items():
-            args += ["-e", f"{k}={v}"]
+            args += ["-e", k]  # the value travels in docker's own environment, not in argv
+            child_env[k] = v
         if workdir:
             args += ["-w", workdir]
         args.append(image)
         args += _with_chown(list(cmd), workdir, mounts)
         log.debug("docker run %s %s", image, " ".join(cmd))
-        return _exec(args, timeout_s)
+        return _exec(args, timeout_s, child_env)
 
     def build(self, context: Path, dockerfile: str, tag: str) -> ContainerResult:
         args = [self.docker, "build", "-q", "-t", tag, "-f", str(context / dockerfile)]
@@ -166,10 +168,13 @@ def _with_chown(cmd: list[str], workdir: str | None, mounts: Sequence[Mount]) ->
     return ["sh", "-c", script, "sh", *cmd]
 
 
-def _exec(args: Sequence[str], timeout_s: float | None) -> ContainerResult:
+def _exec(
+    args: Sequence[str], timeout_s: float | None, env: Mapping[str, str] | None = None
+) -> ContainerResult:
     try:
         proc = subprocess.run(
             list(args),
+            env=dict(env) if env is not None else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             timeout=timeout_s,

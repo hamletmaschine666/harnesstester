@@ -135,6 +135,8 @@ def run_experiment(
 ) -> RunResult:
     config = loaded.config
     executor.preflight()  # raises InfraError before anything is written (exit code 3)
+    if evaluate:
+        preflight_evaluators(loaded)
     run_dir, run_id = layout.create_run_dir(config.results_dir, config.name, layout.new_run_id(now))
     store = FileStore(run_dir)
     all_sinks: list[ResultSink] = [store, *sinks]
@@ -187,6 +189,16 @@ def run_experiment(
         trials=records,
         exit_code=ExitCode.TRIALS_FAILED if failed else ExitCode.OK,
     )
+
+
+def preflight_evaluators(
+    loaded: LoadedExperiment, only_evaluators: Sequence[str] | None = None
+) -> None:
+    """Let evaluators check their services (e.g. SonarQube) before any agent runs."""
+    for spec in loaded.config.evaluators:
+        name = spec.instance_name
+        if only_evaluators is None or name in only_evaluators:
+            evaluators.get(spec.type)(name).preflight(loaded.settings[name])
 
 
 def evaluate_trials(

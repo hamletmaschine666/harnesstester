@@ -65,34 +65,6 @@ class TrajectoryStatsEvaluator(_NotYetImplemented):
     requires_workspace = False
 
 
-# --- sonarqube -------------------------------------------------------------------------------
-class SonarqubeSettings(_Settings):
-    needs_build: bool = False
-    build_cmd: list[str] = Field(default_factory=list)
-    properties: dict[str, str] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def _check(self) -> Self:
-        if self.needs_build and not self.build_cmd:
-            raise ValueError("build_cmd is required when needs_build is true")
-        return self
-
-
-@register
-class SonarqubeEvaluator(_NotYetImplemented):
-    type = "sonarqube"
-    version = "0.1.0"
-    settings_model = SonarqubeSettings
-
-    @classmethod
-    def profile_defaults(cls, profile: ToolchainProfile) -> dict[str, Any]:
-        return {
-            "needs_build": profile.sonar.needs_build,
-            "build_cmd": list(profile.sonar.build_cmd),
-            "properties": dict(profile.sonar.properties),
-        }
-
-
 # --- command ---------------------------------------------------------------------------------
 class CommandSettings(_Settings):
     image: str | None = None

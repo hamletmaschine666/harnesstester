@@ -43,6 +43,8 @@ class TrialContext:
     judge_client: Any = None
     """Judge client for arch_judge; ``None`` means the real LiteLLM client."""
     experiment: str = ""
+    sonar: Any = None
+    """SonarQube server client; ``None`` means the real ``SonarServer`` (tests inject a fake)."""
 
     @property
     def trial_id(self) -> str:
@@ -108,6 +110,10 @@ class Evaluator(ABC):
     def profile_defaults(cls, profile: ToolchainProfile) -> dict[str, Any]:
         """Settings defaults taken from the toolchain profile; user settings override them."""
         return {}
+
+    def preflight(self, settings: BaseModel) -> None:
+        """Check external services before any agent runs; raise ``InfraError`` (exit 3)."""
+        return None
 
     @abstractmethod
     def evaluate(self, ctx: TrialContext, settings: BaseModel) -> list[Score]:

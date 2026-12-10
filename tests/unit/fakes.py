@@ -16,6 +16,7 @@ class Call:
     mounts: list[Mount]
     workdir: str | None
     env: dict[str, str]
+    network: str | None = None
 
 
 Script = Callable[[Call, Path | None], ContainerResult]
@@ -40,7 +41,7 @@ class FakeRunner:
         timeout_s: float | None = None,
         network: str | None = None,
     ) -> ContainerResult:
-        call = Call(image, list(cmd), list(mounts), workdir, dict(env or {}))
+        call = Call(image, list(cmd), list(mounts), workdir, dict(env or {}), network)
         self.calls.append(call)
         host = next((Path(m.source) for m in mounts if m.target == workdir), None)
         return self.script(call, host)
@@ -62,6 +63,7 @@ def make_ctx(
     profile: str = "java-maven",
     task_dir: Path | None = None,
     judge_client: object = None,
+    sonar: object = None,
 ) -> object:
     """A TrialContext over a tiny workspace in ``tmp_path``."""
     from harnesstester.config.models import AgentSpec
@@ -100,4 +102,5 @@ def make_ctx(
         runner=runner,
         judge_client=judge_client,
         experiment="exp",
+        sonar=sonar,
     )

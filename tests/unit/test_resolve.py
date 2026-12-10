@@ -5,10 +5,7 @@ from pydantic import ValidationError
 
 from harnesstester.evaluators.arch_judge import ArchJudgeEvaluator
 from harnesstester.evaluators.build_test import BuildTestEvaluator, BuildTestSettings
-from harnesstester.evaluators.builtin import (
-    SonarqubeEvaluator,
-    SonarqubeSettings,
-)
+from harnesstester.evaluators.sonarqube import SonarqubeEvaluator, SonarqubeSettings
 from harnesstester.profiles.loader import load_profile
 from harnesstester.profiles.models import ToolchainProfile
 from harnesstester.profiles.resolve import resolve_settings

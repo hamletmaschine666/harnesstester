@@ -10,6 +10,7 @@ from harnesstester.evaluators import (  # noqa: F401  (registration side effect)
     build_test,
     builtin,
     fake,
+    sonarqube,
 )
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import get, known_types, register

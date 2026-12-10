@@ -149,3 +149,30 @@ def test_evaluate_trials_skips_existing_unless_forced(make_config: MakeConfig) -
     assert summary.skipped_existing == 2 and summary.scores_written == 0
     summary = evaluate_trials(loaded, result.run_dir, result.trials, force=True)
     assert summary.scores_written == 4
+
+
+def test_evaluator_preflight_fails_before_agents_run(make_config: MakeConfig) -> None:
+    from harnesstester.errors import InfraError
+
+    @register
+    class NeedsService(Evaluator):
+        type = "needs_service_test"
+        version = "0"
+
+        def preflight(self, settings: BaseModel) -> None:
+            raise InfraError("service down")
+
+        def evaluate(self, ctx: TrialContext, settings: BaseModel) -> list[Score]:
+            raise AssertionError("unreachable")
+
+    try:
+        loaded = load_experiment(
+            make_config(evaluators=[{"type": "needs_service_test"}]), harnesses=None
+        )
+        executor = FakeExecutor()
+        with pytest.raises(InfraError, match="service down"):
+            run_experiment(loaded, executor)
+        assert not (loaded.config.results_dir / loaded.config.name).exists()
+        run_experiment(loaded, executor, evaluate=False)  # --no-eval skips the check
+    finally:
+        unregister("needs_service_test")
