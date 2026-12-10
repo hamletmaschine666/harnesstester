@@ -7,10 +7,12 @@ import line below.
 from harnesstester.evaluators import (  # noqa: F401  (registration side effect)
     acceptance,
     arch_judge,
+    arch_rules,
     build_test,
-    builtin,
+    command,
     fake,
     sonarqube,
+    trajectory_stats,
 )
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import get, known_types, register
