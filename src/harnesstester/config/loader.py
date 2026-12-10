@@ -8,7 +8,7 @@ All errors are collected in one ``ConfigError`` (FR-CFG-1): schema errors and se
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,7 @@ from harnesstester.executors.harbor import HarborExecutor
 from harnesstester.profiles.loader import find_profiles_dir, list_profiles, load_profile
 from harnesstester.profiles.models import ToolchainProfile
 from harnesstester.profiles.resolve import resolve_settings
+from harnesstester.tasks.check import check_task, contract_warnings
 
 DEFAULT_HARNESSES = HarborExecutor.SUPPORTED_HARNESSES
 
@@ -37,6 +38,8 @@ class LoadedExperiment:
     profiles_dir: Path
     settings: dict[str, BaseModel]
     """Resolved settings per evaluator instance name (profile defaults + overrides)."""
+    warnings: list[FieldError] = field(default_factory=list)
+    """Non-fatal findings, e.g. instruction-contract lines missing (FR-PROF-5)."""
 
     def resolved_dict(self) -> dict[str, Any]:
         """The config after defaults and path resolution (FR-CFG-3). Holds env var names only."""
@@ -91,10 +94,16 @@ def load_experiment(
         settings, settings_errors = _resolve_all_settings(data, profile, ctx, path, doc)
         errors.extend(settings_errors)
 
+    warnings: list[FieldError] = []
+    if config is not None:
+        errors.extend(check_task(config.task))
+        if profile is not None:
+            warnings = contract_warnings(config.task, profile)
+
     if errors:
         raise ConfigError(errors)
     assert config is not None and profile is not None
-    return LoadedExperiment(path, config, profile, pdir, settings)
+    return LoadedExperiment(path, config, profile, pdir, settings, warnings)
 
 
 def _resolve_all_settings(

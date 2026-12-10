@@ -1,0 +1,11 @@
+{
+  "positions": {
+    "ACME": {
+      "quantity": 10,
+      "averageCost": 12.5,
+      "lastPrice": 12.5,
+      "realizedPnl": 0
+    }
+  },
+  "rejected": []
+}

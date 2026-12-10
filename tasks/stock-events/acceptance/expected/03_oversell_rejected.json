@@ -1,0 +1,16 @@
+{
+  "positions": {
+    "ACME": {
+      "quantity": 5,
+      "averageCost": 10.0,
+      "lastPrice": 10.0,
+      "realizedPnl": 0
+    }
+  },
+  "rejected": [
+    {
+      "eventId": "e2",
+      "reason": "INSUFFICIENT_QUANTITY"
+    }
+  ]
+}

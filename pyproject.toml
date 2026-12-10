@@ -8,6 +8,7 @@ dependencies = [
     "pydantic>=2.9",
     "typer>=0.12",
     "ruamel.yaml>=0.18",
+    "harbor==0.28.0",
 ]
 
 [project.scripts]

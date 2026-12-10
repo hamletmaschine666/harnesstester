@@ -69,7 +69,7 @@ def _load(
     path: Path, profiles_dir: Path | None, executor: type[Executor] = HarborExecutor
 ) -> LoadedExperiment:
     try:
-        return load_experiment(
+        loaded = load_experiment(
             path, profiles_dir=profiles_dir, harnesses=executor.SUPPORTED_HARNESSES
         )
     except ConfigError as exc:
@@ -77,6 +77,9 @@ def _load(
             typer.echo(err.format(), err=True)
         typer.echo(f"{len(exc.errors)} error(s) in {path}", err=True)
         _exit(ExitCode.VALIDATION_ERROR)
+    for warning in loaded.warnings:
+        typer.echo(f"warning: {warning.format()}", err=True)
+    return loaded
 
 
 def _not_implemented(command: str) -> NoReturn:

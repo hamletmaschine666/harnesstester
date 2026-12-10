@@ -1,0 +1,17 @@
+{
+  "positions": {
+    "ACME": {
+      "quantity": 6,
+      "averageCost": 5.0,
+      "lastPrice": 6.0,
+      "realizedPnl": 4.0
+    },
+    "GLOB": {
+      "quantity": 3,
+      "averageCost": 100.0,
+      "lastPrice": 100.0,
+      "realizedPnl": 0
+    }
+  },
+  "rejected": []
+}

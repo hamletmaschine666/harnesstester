@@ -1,0 +1,6 @@
+# Hidden black-box acceptance tests (spec 3.3, Appendix B). The evaluator builds the workspace
+# copy with the profile's build_cmd first; APP_CMD holds the profile's run_cmd.
+dockerfile = "Dockerfile"
+command = ["python3", "/acceptance/compare.py", "--fixtures", "/acceptance/fixtures", "--expected", "/acceptance/expected", "--out", "acceptance-result.json"]
+result_file = "acceptance-result.json"
+result_format = "json"

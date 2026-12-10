@@ -121,7 +121,7 @@ def test_secrets_never_written(make_config: MakeConfig, monkeypatch: pytest.Monk
 
 
 def test_sample_dir_is_copied(make_config: MakeConfig) -> None:
-    sample = FIXTURES / "harbor_trial_sample"
+    sample = FIXTURES / "normalised_trial_sample"
     _, result = _run(make_config, FakeExecutor(sample_dir=sample), repeats=1)
     tdir = result.run_dir / "trials" / "goose__openai-model-b__r1"
     assert (tdir / "workspace" / "pom.xml").is_file()
