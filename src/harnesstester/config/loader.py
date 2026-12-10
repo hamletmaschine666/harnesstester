@@ -55,8 +55,11 @@ def load_experiment(
     *,
     profiles_dir: Path | None = None,
     harnesses: Collection[str] | None = DEFAULT_HARNESSES,
+    profile: ToolchainProfile | None = None,
 ) -> LoadedExperiment:
+    """``profile`` replaces the profiles folder, e.g. a run folder's ``profile.resolved.yaml``."""
     path = path.resolve()
+    fixed_profile = profile
     try:
         doc = load_yaml(path)
     except (OSError, YAMLError) as exc:
@@ -65,8 +68,11 @@ def load_experiment(
         raise ConfigError([FieldError(path, "", "config must be a YAML mapping")])
     data: dict[str, Any] = doc.data
 
-    pdir = find_profiles_dir(path, profiles_dir)
-    available = list_profiles(pdir)
+    if fixed_profile is not None:
+        pdir, available = path.parent, [fixed_profile.name]
+    else:
+        pdir = find_profiles_dir(path, profiles_dir)
+        available = list_profiles(pdir)
     ctx = ValidationContext(
         base_dir=path.parent,
         profiles=available,
@@ -81,9 +87,11 @@ def load_experiment(
     except ValidationError as exc:
         errors.extend(field_errors(exc, file=path, doc=doc))
 
-    profile: ToolchainProfile | None = None
+    profile = None
     profile_name = data.get("profile")
-    if isinstance(profile_name, str) and profile_name in available:
+    if fixed_profile is not None and profile_name == fixed_profile.name:
+        profile = fixed_profile
+    elif isinstance(profile_name, str) and profile_name in available:
         try:
             profile = load_profile(pdir, profile_name)
         except ConfigError as exc:

@@ -16,6 +16,7 @@ from harnesstester.errors import ConfigError, ExitCode, InfraError
 from harnesstester.executors.base import Executor
 from harnesstester.executors.fake import FakeExecutor
 from harnesstester.executors.harbor import HarborExecutor
+from harnesstester.storage.base import ResultSink
 
 app = typer.Typer(
     name="harnesstester",
@@ -34,6 +35,9 @@ ExperimentArg = Annotated[
     typer.Argument(help="Experiment config (YAML).", exists=True, dir_okay=False, readable=True),
 ]
 RunDirArg = Annotated[Path, typer.Argument(help="Run folder, e.g. results/<experiment>/<run-id>.")]
+NoMongoOpt = Annotated[
+    bool, typer.Option("--no-mongo", help="Write JSON files only, without MongoDB.")
+]
 ProfilesDirOpt = Annotated[
     Path | None,
     typer.Option(
@@ -86,9 +90,19 @@ def _load(
     return loaded
 
 
-def _not_implemented(command: str) -> NoReturn:
-    typer.echo(f"'{command}' is not implemented yet (milestone M1).", err=True)
-    _exit(ExitCode.VALIDATION_ERROR)
+def _require_run_dir(run_dir: Path) -> None:
+    if not (run_dir / "run.json").is_file():
+        typer.echo(f"{run_dir} is not a run folder (no run.json)", err=True)
+        _exit(ExitCode.VALIDATION_ERROR)
+
+
+def _sinks(no_mongo: bool) -> list[ResultSink]:
+    """Extra result sinks; MongoDB unless --no-mongo. Raises InfraError when it is down."""
+    if no_mongo:
+        return []
+    from harnesstester.storage.mongo import open_mongo_sink
+
+    return [open_mongo_sink()]
 
 
 def _print_plan(loaded: LoadedExperiment, only: str | None = None) -> None:
@@ -143,6 +157,7 @@ def run(
     executor: Annotated[
         str, typer.Option(hidden=True, help="Executor backend (harbor|fake).")
     ] = "harbor",
+    no_mongo: NoMongoOpt = False,
     profiles_dir: ProfilesDirOpt = None,
 ) -> None:
     """Create a run folder, execute all trials, then run evaluators unless --no-eval."""
@@ -166,8 +181,14 @@ def run(
         judges = judges_per_trial(loaded.config)
         typer.confirm(f"Run {len(trials)} trials ({len(trials) * judges} judge calls)?", abort=True)
     try:
+        sinks = _sinks(no_mongo)  # MongoDB down -> exit 3 before any agent runs
         result = run_experiment(
-            loaded, executor_cls(), evaluate=not no_eval, only=only, concurrency=concurrency
+            loaded,
+            executor_cls(),
+            evaluate=not no_eval,
+            only=only,
+            concurrency=concurrency,
+            sinks=sinks,
         )
     except InfraError as exc:
         typer.echo(f"infrastructure error: {exc}", err=True)
@@ -191,9 +212,47 @@ def evaluate(
         list[str] | None, typer.Option("--trial", help="Trial ID (repeatable).")
     ] = None,
     force: Annotated[bool, typer.Option("--force", help="Replace existing scores.")] = False,
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            help="Take the evaluators from this (newer) experiment config instead of the run's.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ] = None,
+    no_mongo: NoMongoOpt = False,
 ) -> None:
     """Run evaluators on existing trials. Skips trials that already have scores unless --force."""
-    _not_implemented("evaluate")
+    from harnesstester.run.pipeline import evaluate_run
+
+    _require_run_dir(run_dir)
+    try:
+        sinks = _sinks(no_mongo)
+        result = evaluate_run(
+            run_dir,
+            config=config,
+            only_evaluators=evaluator,
+            only_trials=trial,
+            force=force,
+            sinks=sinks,
+        )
+    except ConfigError as exc:
+        for err in exc.errors:
+            typer.echo(err.format(), err=True)
+        _exit(ExitCode.VALIDATION_ERROR)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        _exit(ExitCode.VALIDATION_ERROR)
+    except InfraError as exc:
+        typer.echo(f"infrastructure error: {exc}", err=True)
+        _exit(ExitCode.INFRA_ERROR)
+    s = result.summary
+    typer.echo(
+        f"Scores written: {s.scores_written}, errors: {s.errors}, "
+        f"skipped (already scored, use --force): {s.skipped_existing}"
+    )
+    _exit(result.exit_code)
 
 
 @app.command()
@@ -202,7 +261,25 @@ def report(
     format: Annotated[str, typer.Option("--format", help="md or csv.")] = "md",
 ) -> None:
     """Write a comparison report into the run folder and print its path."""
-    _not_implemented("report")
+    from harnesstester.report.aggregate import aggregate
+    from harnesstester.report.csv_export import render_csv
+    from harnesstester.report.markdown import render
+    from harnesstester.storage.duckdb_index import build_index
+    from harnesstester.storage.files import FileStore
+
+    _require_run_dir(run_dir)
+    if format not in ("md", "csv"):
+        typer.echo(f"unknown format '{format}' (md or csv)", err=True)
+        _exit(ExitCode.VALIDATION_ERROR)
+    data = aggregate(FileStore(run_dir))
+    if format == "md":
+        path = run_dir / "report.md"
+        path.write_text(render(data), encoding="utf-8")
+    else:
+        path = run_dir / "scores.csv"
+        path.write_text(render_csv(data), encoding="utf-8")
+    build_index(run_dir)
+    typer.echo(str(path))
 
 
 @app.command("list")
@@ -210,4 +287,56 @@ def list_runs(
     results_dir: Annotated[Path, typer.Option(help="Results folder.")] = Path("results"),
 ) -> None:
     """List runs under results/ with status and trial counts."""
-    _not_implemented("list")
+    from harnesstester.run.records import RunRecord
+    from harnesstester.storage.jsonio import read_model
+
+    rows = [("experiment", "run_id", "profile", "status", "trials", "failed", "eval_errors")]
+    for path in sorted(results_dir.glob("*/*/run.json")):
+        try:
+            r = read_model(RunRecord, path)
+        except (OSError, ValueError):
+            rows.append((path.parent.parent.name, path.parent.name, "?", "unreadable", "", "", ""))
+            continue
+        failed = sum(1 for status in r.trials.values() if status.failed)
+        status = "finished" if r.finished_at else "incomplete"
+        rows.append(
+            (
+                r.experiment,
+                r.run_id,
+                r.profile,
+                status,
+                str(len(r.trials)),
+                str(failed),
+                str(r.evaluator_errors),
+            )
+        )
+    if len(rows) == 1:
+        typer.echo(f"no runs under {results_dir}")
+        return
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    for row in rows:
+        typer.echo("  ".join(c.ljust(w) for c, w in zip(row, widths, strict=True)).rstrip())
+
+
+@app.command()
+def sync(run_dir: RunDirArg) -> None:
+    """Push a run's JSON documents to MongoDB again (recovery; AC-M1-9 check)."""
+    from harnesstester.run.pipeline import sync_run
+
+    _require_run_dir(run_dir)
+    try:
+        sinks = _sinks(no_mongo=False)
+        trials, scores = sync_run(run_dir, sinks)
+    except InfraError as exc:
+        typer.echo(f"infrastructure error: {exc}", err=True)
+        _exit(ExitCode.INFRA_ERROR)
+    typer.echo(f"Pushed {trials} trials and {scores} scores to MongoDB.")
+
+
+@app.command()
+def index(run_dir: RunDirArg) -> None:
+    """Build <run-dir>/index.duckdb with trials and scores tables."""
+    from harnesstester.storage.duckdb_index import build_index
+
+    _require_run_dir(run_dir)
+    typer.echo(str(build_index(run_dir)))

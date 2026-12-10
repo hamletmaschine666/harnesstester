@@ -19,6 +19,21 @@ def _no_profiles_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("HARNESSTESTER_PROFILES_DIR", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _no_services_in_unit_tests(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unit tests must never start Docker services: fail loudly if one tries to."""
+    if request.node.get_closest_marker("integration") is not None:
+        return
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a unit test tried to open MongoDB; pass --no-mongo or a fake sink")
+
+    monkeypatch.setattr("harnesstester.storage.mongo.open_mongo_sink", refuse)
+    monkeypatch.delenv("HARNESSTESTER_JUDGE_REPLY", raising=False)
+
+
 @pytest.fixture
 def workdir(tmp_path: Path) -> Path:
     """A throwaway project: profiles/ (copied from the repo), tasks/t/, experiments/."""

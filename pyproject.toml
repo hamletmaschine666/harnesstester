@@ -11,6 +11,8 @@ dependencies = [
     "harbor==0.28.0",
     "defusedxml>=0.7.1",
     "litellm>=1.80",
+    "pymongo>=4.10",
+    "duckdb>=1.2",
 ]
 
 [project.scripts]

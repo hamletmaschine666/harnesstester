@@ -19,13 +19,14 @@ from pydantic import BaseModel, ValidationError
 
 from harnesstester import __version__, evaluators
 from harnesstester.config.expand import expand
-from harnesstester.config.loader import LoadedExperiment
+from harnesstester.config.loader import LoadedExperiment, load_experiment
 from harnesstester.config.models import AgentSpec
-from harnesstester.config.yaml_io import write_yaml
+from harnesstester.config.yaml_io import load_yaml, write_yaml
 from harnesstester.errors import ExitCode
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.executors.base import Executor, RunContext
 from harnesstester.judges.client import scripted_judge_from_env
+from harnesstester.profiles.models import ToolchainProfile
 from harnesstester.run import layout
 from harnesstester.run.records import (
     RunRecord,
@@ -157,7 +158,7 @@ def run_experiment(
             started_at=utcnow(),
             trials={t.trial_id: TrialStatus.PENDING for t in trials},
         )
-        store.write_run(record)
+        _write_run(all_sinks, record)
 
         ctx = RunContext(
             run_id=run_id,
@@ -172,14 +173,14 @@ def run_experiment(
                 sink.write_trial(rec)
             record.trials[rec.trial_id] = rec.status
             log.info("trial %s: %s", rec.trial_id, rec.status)
-        store.write_run(record)
+        _write_run(all_sinks, record)
 
         summary = EvaluationSummary()
         if evaluate:
             summary = evaluate_trials(loaded, run_dir, records, sinks=all_sinks)
         record.evaluator_errors = summary.errors
         record.finished_at = utcnow()
-        store.write_run(record)
+        _write_run(all_sinks, record)
         leaks = scrub_secrets(run_dir, [n for a in config.agents for n in a.env])
 
     failed = any(r.status.failed for r in records) or summary.errors > 0 or bool(leaks)
@@ -189,6 +190,11 @@ def run_experiment(
         trials=records,
         exit_code=ExitCode.TRIALS_FAILED if failed else ExitCode.OK,
     )
+
+
+def _write_run(sinks: Sequence[ResultSink], record: RunRecord) -> None:
+    for sink in sinks:
+        sink.write_run(record)
 
 
 def preflight_evaluators(
@@ -275,3 +281,107 @@ def _evaluate_one(evaluator: Evaluator, ctx: TrialContext, settings: BaseModel) 
     if not checked:
         return [evaluator.status_score(ctx.trial_id, ScoreStatus.SKIPPED, "no scores produced")]
     return checked
+
+
+def load_run(run_dir: Path, config: Path | None = None) -> LoadedExperiment:
+    """The experiment of a run folder: its own resolved config and profile snapshot (NFR-1).
+
+    With ``config`` the evaluator list comes from that (newer) experiment file instead; the
+    profile stays the run's snapshot, so the trials are judged with the toolchain they ran with.
+    """
+    run_dir = run_dir.resolve()
+    profile_file = run_dir / layout.RESOLVED_PROFILE
+    profile = (
+        ToolchainProfile.model_validate(load_yaml(profile_file).data)
+        if profile_file.is_file()
+        else None
+    )
+    path = config if config is not None else run_dir / layout.RESOLVED_CONFIG
+    return load_experiment(path, harnesses=None, profile=profile)
+
+
+@dataclass
+class EvaluateResult:
+    summary: EvaluationSummary
+    record: RunRecord
+    exit_code: ExitCode
+
+
+def evaluate_run(
+    run_dir: Path,
+    *,
+    config: Path | None = None,
+    only_evaluators: Sequence[str] | None = None,
+    only_trials: Sequence[str] | None = None,
+    force: bool = False,
+    sinks: Sequence[ResultSink] = (),
+    now: datetime | None = None,
+) -> EvaluateResult:
+    """Re-run evaluators on an existing run without running agents (FR-EVAL-7, AC-M1-3).
+
+    Raises ``ValueError`` for unknown evaluator names or trial IDs, ``ConfigError`` for an
+    invalid config and ``InfraError`` when a service an evaluator needs is down.
+    """
+    run_dir = run_dir.resolve()
+    loaded = load_run(run_dir, config)
+    names = [e.instance_name for e in loaded.config.evaluators]
+    unknown = sorted(set(only_evaluators or ()) - set(names))
+    if unknown:
+        raise ValueError(f"unknown evaluator(s) {unknown}; the config has {names}")
+    store = FileStore(run_dir)
+    trials = store.list_trials()
+    if only_trials:
+        missing = sorted(set(only_trials) - {t.trial_id for t in trials})
+        if missing:
+            raise ValueError(f"unknown trial(s) {missing}")
+        trials = [t for t in trials if t.trial_id in only_trials]
+    preflight_evaluators(loaded, only_evaluators)
+
+    all_sinks: list[ResultSink] = [store, *sinks]
+    record = store.read_run()
+    with run_log(run_dir):
+        log.info(
+            "evaluate %s: %d trials, evaluators %s",
+            record.run_id,
+            len(trials),
+            list(only_evaluators or names),
+        )
+        _write_run(sinks, record)
+        summary = evaluate_trials(
+            loaded, run_dir, trials, only_evaluators=only_evaluators, force=force, sinks=all_sinks
+        )
+        if config is not None and summary.scores_written:
+            # keep the config these scores came from next to the original (M1 plan §10 Q8)
+            stamp = (now or utcnow()).strftime("%Y%m%dT%H%M%SZ")
+            write_yaml(loaded.resolved_dict(), run_dir / f"experiment.resolved.eval-{stamp}.yaml")
+        record.evaluator_errors = count_error_scores(store)
+        _write_run(all_sinks, record)
+        leaks = scrub_secrets(run_dir, [n for a in loaded.config.agents for n in a.env])
+    failed = summary.errors > 0 or bool(leaks)
+    return EvaluateResult(summary, record, ExitCode.TRIALS_FAILED if failed else ExitCode.OK)
+
+
+def count_error_scores(store: FileStore) -> int:
+    return sum(
+        1
+        for t in store.list_trials()
+        for scores in store.read_scores(t.trial_id).values()
+        for s in scores
+        if s.status == ScoreStatus.ERROR
+    )
+
+
+def sync_run(run_dir: Path, sinks: Sequence[ResultSink]) -> tuple[int, int]:
+    """Push a run's JSON documents to other sinks again; returns (trials, scores) pushed."""
+    store = FileStore(run_dir.resolve())
+    _write_run(sinks, store.read_run())
+    n_trials = n_scores = 0
+    for trial in store.list_trials():
+        for sink in sinks:
+            sink.write_trial(trial)
+        n_trials += 1
+        for evaluator, scores in store.read_scores(trial.trial_id).items():
+            for sink in sinks:
+                sink.write_scores(trial.trial_id, evaluator, scores)
+            n_scores += len(scores)
+    return n_trials, n_scores

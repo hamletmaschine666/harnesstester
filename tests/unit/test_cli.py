@@ -65,14 +65,17 @@ def test_plan_example_judge_calls() -> None:
     assert "Judge calls: 36 (18 trials x 2 judges)" in result.stdout
 
 
-@pytest.mark.parametrize(
-    "args",
-    [["evaluate", "results/x/y"], ["report", "results/x/y"], ["list"]],
-)
-def test_stub_commands(args: list[str]) -> None:
-    result = runner.invoke(app, args)
+@pytest.mark.parametrize("command", ["evaluate", "report", "sync", "index"])
+def test_run_dir_commands_need_a_run_folder(command: str, tmp_path: Path) -> None:
+    result = runner.invoke(app, [command, str(tmp_path)])
     assert result.exit_code == 1
-    assert "not implemented yet (milestone M1)" in result.stderr
+    assert "not a run folder" in result.stderr
+
+
+def test_list_without_runs(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["list", "--results-dir", str(tmp_path)])
+    assert result.exit_code == 0
+    assert "no runs" in result.stdout
 
 
 def test_run_infra_error_exit_3(make_config: MakeConfig, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,7 +83,7 @@ def test_run_infra_error_exit_3(make_config: MakeConfig, monkeypatch: pytest.Mon
         raise InfraError("Docker is not available")
 
     monkeypatch.setattr(HarborExecutor, "preflight", fail)
-    result = runner.invoke(app, ["run", "--yes", str(make_config())])
+    result = runner.invoke(app, ["run", "--yes", "--no-mongo", str(make_config())])
     assert result.exit_code == 3
     assert "Docker is not available" in result.stderr
 
@@ -100,10 +103,49 @@ def test_run_dry_run_prints_plan(make_config: MakeConfig) -> None:
 
 def test_run_fake_executor(make_config: MakeConfig, workdir: Path) -> None:
     path = make_config(evaluators=[{"type": "fake"}])
-    result = runner.invoke(app, ["run", "--yes", "--executor", "fake", str(path)])
+    result = runner.invoke(app, ["run", "--yes", "--no-mongo", "--executor", "fake", str(path)])
     assert result.exit_code == 0, result.output
     assert "Trials: 6 (0 failed)" in result.stdout
-    assert len(list((workdir / "results" / "exp").iterdir())) == 1
+    runs = list((workdir / "results" / "exp").iterdir())
+    assert len(runs) == 1
+    run_dir = runs[0]
+
+    # evaluate: existing scores are kept unless --force
+    again = runner.invoke(app, ["evaluate", "--no-mongo", str(run_dir)])
+    assert again.exit_code == 0, again.output
+    assert "skipped (already scored, use --force): 6" in again.stdout
+    forced = runner.invoke(
+        app,
+        ["evaluate", "--no-mongo", "--force", "--trial", "goose__openai-model-b__r2", str(run_dir)],
+    )
+    assert forced.exit_code == 0, forced.output
+    assert "Scores written: 2," in forced.stdout
+    unknown = runner.invoke(app, ["evaluate", "--no-mongo", "--evaluator", "nope", str(run_dir)])
+    assert unknown.exit_code == 1 and "unknown evaluator" in unknown.stderr
+
+    md = runner.invoke(app, ["report", str(run_dir)])
+    assert md.exit_code == 0, md.output
+    assert (run_dir / "report.md").is_file() and (run_dir / "index.duckdb").is_file()
+    csv = runner.invoke(app, ["report", "--format", "csv", str(run_dir)])
+    assert csv.exit_code == 0 and (run_dir / "scores.csv").is_file()
+
+    listed = runner.invoke(app, ["list", "--results-dir", str(workdir / "results")])
+    assert listed.exit_code == 0
+    assert "exp" in listed.stdout and "finished" in listed.stdout
+
+
+def test_run_fails_fast_when_mongo_is_down(
+    make_config: MakeConfig, monkeypatch: pytest.MonkeyPatch, workdir: Path
+) -> None:
+    def down(*args: object, **kwargs: object) -> None:
+        raise InfraError("MongoDB at mongodb://localhost:27017 is not reachable")
+
+    monkeypatch.setattr("harnesstester.storage.mongo.open_mongo_sink", down)
+    path = make_config(evaluators=[{"type": "fake"}])
+    result = runner.invoke(app, ["run", "--yes", "--executor", "fake", str(path)])
+    assert result.exit_code == 3
+    assert "MongoDB" in result.stderr
+    assert not (workdir / "results").exists()
 
 
 def test_run_only_unknown_agent(make_config: MakeConfig) -> None:

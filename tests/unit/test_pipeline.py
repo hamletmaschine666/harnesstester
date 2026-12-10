@@ -176,3 +176,22 @@ def test_evaluator_preflight_fails_before_agents_run(make_config: MakeConfig) ->
         run_experiment(loaded, executor, evaluate=False)  # --no-eval skips the check
     finally:
         unregister("needs_service_test")
+
+
+def test_evaluate_run_with_newer_config(make_config: MakeConfig) -> None:
+    from harnesstester.run.pipeline import evaluate_run
+
+    loaded = load_experiment(make_config(evaluators=FAKE), harnesses=None)
+    result = run_experiment(loaded, FakeExecutor())
+    newer = make_config(
+        filename="newer.yaml", evaluators=[*FAKE, {"type": "fake", "name": "second"}]
+    )
+    now = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
+    out = evaluate_run(result.run_dir, config=newer, only_evaluators=["second"], now=now)
+    assert out.summary.scores_written == 12  # 6 trials x 2 fake scores, only the new evaluator
+    assert out.summary.skipped_existing == 0
+    assert (result.run_dir / "experiment.resolved.eval-20261211T090000Z.yaml").is_file()
+    for trial in FileStore(result.run_dir).list_trials():
+        assert FileStore(result.run_dir).has_scores(trial.trial_id, "second")
+    with pytest.raises(ValueError, match="unknown evaluator"):
+        evaluate_run(result.run_dir, only_evaluators=["second"])  # not in the run's own config
