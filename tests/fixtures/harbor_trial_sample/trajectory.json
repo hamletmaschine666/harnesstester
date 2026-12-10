@@ -1,0 +1,10 @@
+{
+  "schema_version": "ATIF-v1.2",
+  "session_id": "synthetic-0001",
+  "agent": {"name": "opencode", "version": "0.0.0", "model_name": "anthropic/model-x"},
+  "steps": [
+    {"step_id": 1, "source": "user", "message": "Build an event-driven Java application ..."},
+    {"step_id": 2, "source": "agent", "message": "Creating pom.xml", "tool_calls": [{"tool_call_id": "c1", "function_name": "write", "arguments": {"path": "pom.xml"}}]}
+  ],
+  "final_metrics": {"total_prompt_tokens": 1200, "total_completion_tokens": 340, "total_cost_usd": 0.02, "total_steps": 2}
+}

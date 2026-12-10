@@ -1,0 +1,11 @@
+"""Evaluator plugins. Importing this package registers every built-in evaluator.
+
+To add one: create a module with a ``@register``-decorated ``Evaluator`` subclass and add one
+import line below.
+"""
+
+from harnesstester.evaluators import builtin, fake  # noqa: F401  (registration side effect)
+from harnesstester.evaluators.base import Evaluator, TrialContext
+from harnesstester.evaluators.registry import get, known_types, register
+
+__all__ = ["Evaluator", "TrialContext", "get", "known_types", "register"]

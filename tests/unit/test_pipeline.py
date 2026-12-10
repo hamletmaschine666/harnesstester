@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from harnesstester.config.loader import LoadedExperiment, load_experiment
+from harnesstester.config.yaml_io import load_yaml
+from harnesstester.errors import ExitCode
+from harnesstester.executors.fake import FakeExecutor
+from harnesstester.run import layout
+from harnesstester.run.pipeline import RunResult, evaluate_trials, run_experiment
+from harnesstester.run.records import RunRecord, Score, ScoreStatus, TrialRecord, TrialStatus
+from harnesstester.storage.files import FileStore
+from harnesstester.storage.jsonio import read_model, read_models
+from tests.conftest import FIXTURES
+
+MakeConfig = Callable[..., Path]
+FAKE = [{"type": "fake"}]
+
+
+def _run(
+    make_config: MakeConfig, executor: FakeExecutor | None = None, **overrides: object
+) -> tuple[LoadedExperiment, RunResult]:
+    overrides.setdefault("evaluators", FAKE)
+    loaded = load_experiment(make_config(**overrides), harnesses=None)
+    return loaded, run_experiment(
+        loaded, executor or FakeExecutor(), now=datetime(2026, 12, 3, 14, 5, tzinfo=UTC)
+    )
+
+
+def test_ac_m0_5_layout_and_records_validate(make_config: MakeConfig, workdir: Path) -> None:
+    _, result = _run(make_config)
+    run_dir = result.run_dir
+    assert run_dir == workdir / "results" / "exp" / "2026-12-03T14-05-00Z"
+    assert result.exit_code == ExitCode.OK
+    assert (run_dir / layout.RESOLVED_CONFIG).is_file()
+    assert (run_dir / layout.RUN_LOG).is_file()
+    run = read_model(RunRecord, run_dir / layout.RUN_RECORD)
+    assert len(run.trials) == 6
+    assert set(run.trials.values()) == {TrialStatus.SUCCEEDED}
+    assert run.finished_at is not None
+
+    for trial_id in run.trials:
+        tdir = run_dir / "trials" / trial_id
+        record = read_model(TrialRecord, tdir / "trial.json")
+        assert record.trial_id == trial_id
+        assert (run_dir / record.paths.workspace).is_dir()
+        assert (run_dir / record.paths.trajectory).is_file()
+        assert (run_dir / record.paths.logs).is_dir()
+        scores = read_models(Score, tdir / "scores" / "fake.json")
+        assert {s.metric for s in scores} == {"fake_value", "fake_label"}
+        assert all(s.trial_id == trial_id and s.evaluator == "fake" for s in scores)
+        assert (tdir / "artifacts" / "fake" / "fake.txt").is_file()
+
+
+def test_failing_evaluator_gives_error_score_and_run_continues(make_config: MakeConfig) -> None:
+    bad = "opencode__anthropic-model-a__r2"
+    evs = [{"type": "fake", "settings": {"fail_trials": [bad]}}, {"type": "fake", "name": "f2"}]
+    _, result = _run(make_config, evaluators=evs)
+    assert result.exit_code == ExitCode.TRIALS_FAILED
+    assert result.record.evaluator_errors == 1
+    store = FileStore(result.run_dir)
+    failed = store.read_scores(bad)
+    assert failed["fake"][0].status == ScoreStatus.ERROR
+    assert "fake failure" in (failed["fake"][0].message or "")
+    assert failed["f2"][0].status == ScoreStatus.OK  # next evaluator still ran
+    other = store.read_scores("goose__openai-model-b__r1")
+    assert other["fake"][0].status == ScoreStatus.OK
+
+
+def test_not_yet_implemented_evaluator_is_error_score(make_config: MakeConfig) -> None:
+    _, result = _run(make_config, evaluators=[{"type": "build_test"}], repeats=1)
+    scores = FileStore(result.run_dir).read_scores("goose__openai-model-b__r1")
+    assert scores["build_test"][0].status == ScoreStatus.ERROR
+    assert "not implemented" in (scores["build_test"][0].message or "")
+    assert result.exit_code == ExitCode.TRIALS_FAILED
+
+
+def test_failed_trial_recorded_and_skipped_by_evaluators(make_config: MakeConfig) -> None:
+    bad = "goose__openai-model-b__r3"
+    _, result = _run(make_config, FakeExecutor({bad: TrialStatus.AGENT_FAILED}))
+    assert result.exit_code == ExitCode.TRIALS_FAILED
+    assert result.record.trials[bad] == TrialStatus.AGENT_FAILED
+    store = FileStore(result.run_dir)
+    assert store.read_trial(bad).status == TrialStatus.AGENT_FAILED
+    assert store.read_scores(bad)["fake"][0].status == ScoreStatus.SKIPPED
+    assert len(store.list_trials()) == 6
+
+
+def test_no_eval_writes_no_scores(make_config: MakeConfig) -> None:
+    loaded = load_experiment(make_config(evaluators=FAKE), harnesses=None)
+    result = run_experiment(loaded, FakeExecutor(), evaluate=False)
+    assert all(FileStore(result.run_dir).read_scores(t.trial_id) == {} for t in result.trials)
+
+
+def test_only_runs_one_agent(make_config: MakeConfig) -> None:
+    loaded = load_experiment(make_config(evaluators=FAKE), harnesses=None)
+    result = run_experiment(loaded, FakeExecutor(), only="goose__openai-model-b")
+    assert len(result.trials) == 3
+
+
+def test_run_id_clash_gets_suffix(make_config: MakeConfig) -> None:
+    _, first = _run(make_config)
+    _, second = _run(make_config)
+    assert second.run_dir.name == first.run_dir.name + "-2"
+
+
+def test_secrets_never_written(make_config: MakeConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    secret = "sk-test-SECRET-VALUE-123"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
+    _, result = _run(make_config)
+    for path in result.run_dir.rglob("*"):
+        if path.is_file():
+            assert secret not in path.read_text(encoding="utf-8", errors="ignore"), path
+    resolved = load_yaml(result.run_dir / layout.RESOLVED_CONFIG).data
+    assert resolved["agents"][0]["env"] == ["ANTHROPIC_API_KEY"]
+
+
+def test_sample_dir_is_copied(make_config: MakeConfig) -> None:
+    sample = FIXTURES / "harbor_trial_sample"
+    _, result = _run(make_config, FakeExecutor(sample_dir=sample), repeats=1)
+    tdir = result.run_dir / "trials" / "goose__openai-model-b__r1"
+    assert (tdir / "workspace" / "pom.xml").is_file()
+    assert json.loads((tdir / "trajectory.json").read_text())["schema_version"] == "ATIF-v1.2"
+
+
+def test_evaluate_trials_skips_existing_unless_forced(make_config: MakeConfig) -> None:
+    loaded, result = _run(make_config, repeats=1)
+    summary = evaluate_trials(loaded, result.run_dir, result.trials, force=False)
+    assert summary.skipped_existing == 2 and summary.scores_written == 0
+    summary = evaluate_trials(loaded, result.run_dir, result.trials, force=True)
+    assert summary.scores_written == 4
