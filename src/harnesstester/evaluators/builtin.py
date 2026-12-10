@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar, NoReturn, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from harnesstester.config.paths import ExistingPath
 from harnesstester.evaluators.base import Evaluator, NoSettings, TrialContext
@@ -63,46 +63,6 @@ class TrajectoryStatsEvaluator(_NotYetImplemented):
     version = "0.1.0"
     settings_model = NoSettings
     requires_workspace = False
-
-
-# --- arch_judge ------------------------------------------------------------------------------
-class ArchJudgeSettings(_Settings):
-    judges: list[str] = Field(min_length=1)
-    """Judge models as provider/model."""
-    rubric: ExistingPath
-    token_budget: PositiveInt = 120_000
-    judge_include: list[str] = Field(min_length=1)
-    """Defaults to the profile's judge_include."""
-    judge_exclude: list[str] = Field(default_factory=list)
-    """Defaults to the profile's judge_exclude."""
-    exclude_from_judge: list[str] = Field(default_factory=list)
-    """Added to judge_exclude, e.g. harness-specific files."""
-    taxonomy: list[str] = Field(min_length=1)
-    decisions: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _check(self) -> Self:
-        if "other" not in self.taxonomy:
-            raise ValueError("taxonomy must include 'other'")
-        for field_name in ("judges", "taxonomy", "decisions"):
-            values: list[str] = getattr(self, field_name)
-            if len(set(values)) != len(values):
-                raise ValueError(f"{field_name} must not contain duplicates")
-        return self
-
-
-@register
-class ArchJudgeEvaluator(_NotYetImplemented):
-    type = "arch_judge"
-    version = "0.1.0"
-    settings_model = ArchJudgeSettings
-
-    @classmethod
-    def profile_defaults(cls, profile: ToolchainProfile) -> dict[str, Any]:
-        return {
-            "judge_include": list(profile.judge_include),
-            "judge_exclude": list(profile.judge_exclude),
-        }
 
 
 # --- sonarqube -------------------------------------------------------------------------------

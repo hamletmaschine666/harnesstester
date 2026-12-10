@@ -1206,6 +1206,7 @@ source = { editable = "." }
 dependencies = [
     { name = "defusedxml" },
     { name = "harbor" },
+    { name = "litellm" },
     { name = "pydantic" },
     { name = "ruamel-yaml" },
     { name = "typer" },
@@ -1224,6 +1225,7 @@ dev = [
 requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "harbor", specifier = "==0.28.0" },
+    { name = "litellm", specifier = ">=1.80" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "ruamel-yaml", specifier = ">=0.18" },
     { name = "typer", specifier = ">=0.12" },

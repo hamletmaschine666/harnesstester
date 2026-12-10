@@ -10,6 +10,7 @@ dependencies = [
     "ruamel.yaml>=0.18",
     "harbor==0.28.0",
     "defusedxml>=0.7.1",
+    "litellm>=1.80",
 ]
 
 [project.scripts]

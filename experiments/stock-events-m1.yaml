@@ -22,6 +22,7 @@ evaluators:
     settings:
       judges: ["anthropic/<judge-model-id>", "openai/<judge-model-id>"]
       rubric: ../prompts/arch_judge.md
+      judge_params: { reasoning_effort: medium }   # medium-tier judges, medium effort (M1 plan §10 Q3)
       token_budget: 120000
       exclude_from_judge: ["AGENTS.md", ".opencode/**", ".goose/**", ".openhands/**"]   # added to the profile's judge_exclude
       taxonomy: [event_sourcing, cqrs, simple_pub_sub, layered, hexagonal, transaction_script, other]

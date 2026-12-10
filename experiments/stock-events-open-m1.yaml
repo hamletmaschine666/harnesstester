@@ -16,6 +16,7 @@ evaluators:
     settings:
       judges: ["anthropic/<judge-model-id>"]
       rubric: ../prompts/arch_judge.md
+      judge_params: { reasoning_effort: medium }   # medium-tier judges, medium effort (M1 plan §10 Q3)
       taxonomy: [event_sourcing, cqrs, simple_pub_sub, layered, hexagonal, transaction_script, other]
       decisions: [event_store, idempotent_handlers, separate_read_model, domain_isolated_from_io, broker_abstraction, tests_present]
   - type: sonarqube

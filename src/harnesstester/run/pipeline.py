@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
@@ -24,6 +25,7 @@ from harnesstester.config.yaml_io import write_yaml
 from harnesstester.errors import ExitCode
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.executors.base import Executor, RunContext
+from harnesstester.judges.client import scripted_judge_from_env
 from harnesstester.run import layout
 from harnesstester.run.records import (
     RunRecord,
@@ -195,12 +197,15 @@ def evaluate_trials(
     only_evaluators: Sequence[str] | None = None,
     force: bool = True,
     sinks: Sequence[ResultSink] | None = None,
+    judge_client: Any = None,
 ) -> EvaluationSummary:
     """Run the configured evaluators, in config order, on each trial (FR-EVAL-7 building block).
 
     With ``force=False`` an evaluator is skipped on trials that already have its scores file.
     """
     run_dir = run_dir.resolve()
+    if judge_client is None:
+        judge_client = scripted_judge_from_env()
     store = FileStore(run_dir)
     out_sinks: Sequence[ResultSink] = sinks if sinks is not None else [store]
     summary = EvaluationSummary()
@@ -219,6 +224,7 @@ def evaluate_trials(
                 task_dir=loaded.config.task,
                 profile=loaded.profile,
                 evaluator_name=name,
+                judge_client=judge_client,
             )
             scores = _evaluate_one(evaluator, ctx, loaded.settings[name])
             errors = sum(1 for s in scores if s.status == ScoreStatus.ERROR)
