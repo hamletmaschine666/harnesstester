@@ -1,0 +1,6 @@
+# Hidden acceptance tests (spec 3.3). The app is built by the evaluator with the profile's
+# build_cmd; APP_CMD holds the profile's run_cmd.
+image = "ghcr.io/astral-sh/uv:python3.12-bookworm"
+command = ["sh", "/acceptance/run.sh", "acceptance-result.json"]
+result_file = "acceptance-result.json"
+result_format = "json"

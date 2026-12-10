@@ -5,6 +5,7 @@ import line below.
 """
 
 from harnesstester.evaluators import (  # noqa: F401  (registration side effect)
+    acceptance,
     build_test,
     builtin,
     fake,

@@ -64,3 +64,12 @@ def test_entity_expansion_is_refused(tmp_path: Path) -> None:
     )
     with pytest.raises(ReportParseError):
         parse_junit([bomb])
+
+
+def test_real_vitest_reports() -> None:
+    """Captured from a real smoke-typescript-npm run (vitest junit + v8 cobertura)."""
+    s = parse_junit([REPORTS / "vitest-junit.xml"])
+    assert (s.run, s.failed) == (2, 0)
+    cov = parse_cobertura(REPORTS / "vitest-cobertura.xml")
+    assert cov.line_rate == 1.0
+    assert cov.branch_rate is None

@@ -95,3 +95,22 @@ def test_settings_override_image(tmp_path: Path) -> None:
     runner = FakeRunner(lambda c, h: ContainerResult(0, ""))
     _evaluate(tmp_path, runner, image="custom:1")
     assert runner.calls[0].image == "custom:1"
+
+
+def test_coverage_without_branch_data_skips_branch_metric(tmp_path: Path) -> None:
+    def script(call: Call, host: Path | None) -> ContainerResult:
+        assert host is not None
+        _place(host, "reports/junit.xml", "vitest-junit.xml")
+        _place(host, "coverage/cobertura-coverage.xml", "vitest-cobertura.xml")
+        return ContainerResult(0, "ok")
+
+    scores = _evaluate(
+        tmp_path,
+        FakeRunner(script),
+        junit_reports="reports/junit.xml",
+        coverage_report="coverage/cobertura-coverage.xml",
+        coverage_format="cobertura",
+    )
+    assert scores["line_coverage"].value == 1.0
+    assert scores["branch_coverage"].status is ScoreStatus.SKIPPED
+    assert scores["branch_coverage"].value is None

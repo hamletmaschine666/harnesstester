@@ -1,0 +1,21 @@
+name: stock-events-open-m1
+description: Open-instruction variant (no I/O contract, test-first); scores from build_test, judges and SonarQube.
+task: ../tasks/stock-events-open
+profile: java-maven
+repeats: 3
+concurrency: 2
+
+agents:
+  - { harness: opencode,  model: "anthropic/<model-id>", env: [ANTHROPIC_API_KEY] }
+  - { harness: opencode,  model: "openai/<model-id>",    env: [OPENAI_API_KEY] }
+
+evaluators:
+  - type: build_test
+  - type: acceptance          # skipped: this task has no acceptance/
+  - type: arch_judge
+    settings:
+      judges: ["anthropic/<judge-model-id>"]
+      rubric: ../prompts/arch_judge.md
+      taxonomy: [event_sourcing, cqrs, simple_pub_sub, layered, hexagonal, transaction_script, other]
+      decisions: [event_store, idempotent_handlers, separate_read_model, domain_isolated_from_io, broker_abstraction, tests_present]
+  - type: sonarqube

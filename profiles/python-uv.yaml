@@ -1,0 +1,22 @@
+name: python-uv
+language: python
+agent_base_image: ghcr.io/astral-sh/uv:python3.12-bookworm   # FROM line for task environments
+eval_image: ghcr.io/astral-sh/uv:python3.12-bookworm         # build_test, acceptance build, arch_rules
+build_cmd: ["uv", "sync"]
+# `python -m pytest` puts the project root on sys.path; pytest and pytest-cov are added here,
+# so the agent's project needs no coverage setup.
+test_cmd: ["uv", "run", "--with", "pytest", "--with", "pytest-cov", "python", "-m", "pytest", "--junitxml=reports/junit.xml", "--cov", "--cov-branch", "--cov-report=xml:reports/coverage.xml"]
+run_cmd: ["uv", "run", "--no-sync", "python", "-m", "app"]   # build_cmd already synced
+junit_reports: "reports/junit.xml"
+coverage: { format: cobertura, path: "reports/coverage.xml" }
+sonar:
+  needs_build: false
+arch_rules: { tool: import-linter }                # M2 for this profile
+mutation: { tool: mutmut }                         # M2
+judge_include: ["app/**", "src/**", "pyproject.toml", "README.md"]
+judge_exclude: [".venv/**", "reports/**", "uv.lock", "**/__pycache__/**"]
+instruction_contract: |
+  - Python 3.12 managed with uv; the project has a `pyproject.toml`.
+  - The app is the package `app` and runs with `uv run python -m app`.
+  - Tests use pytest.
+cache_dirs: ["/root/.cache/uv"]                    # uv cache, kept in a named volume

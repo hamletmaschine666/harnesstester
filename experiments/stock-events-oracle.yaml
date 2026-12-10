@@ -1,0 +1,10 @@
+name: stock-events-oracle
+description: AC-M1-6 - the stock-events reference solution (Harbor oracle agent) must pass every hidden acceptance test.
+task: ../tasks/stock-events
+profile: java-maven
+repeats: 1
+agents:
+  - { harness: oracle, model: reference }
+evaluators:
+  - type: build_test
+  - type: acceptance

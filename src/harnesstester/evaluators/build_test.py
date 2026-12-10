@@ -133,11 +133,12 @@ class BuildTestEvaluator(Evaluator):
                 self.status_score(ctx.trial_id, ScoreStatus.ERROR, str(exc), metric=m)
                 for m in ("line_coverage", "branch_coverage")
             ]
-        branch_note = None if cov.branch_rate is not None else "report has no branch data"
-        return [
-            self.score(ctx, "line_coverage", value=cov.line_rate),
-            self.score(ctx, "branch_coverage", value=cov.branch_rate or 0.0, rationale=branch_note),
-        ]
+        branch = (
+            self.score(ctx, "branch_coverage", value=cov.branch_rate)
+            if cov.branch_rate is not None
+            else self._skipped(ctx, "branch_coverage", "report has no branch data")
+        )
+        return [self.score(ctx, "line_coverage", value=cov.line_rate), branch]
 
     def _skipped(self, ctx: TrialContext, metric: str, why: str) -> Score:
         return self.status_score(ctx.trial_id, ScoreStatus.SKIPPED, why, metric=metric)

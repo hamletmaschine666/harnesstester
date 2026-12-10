@@ -1,0 +1,24 @@
+# Harbor task configuration (task schema 1.4, verified against harbor 0.28.0).
+schema_version = "1.4"
+artifacts = []
+
+[metadata]
+author_name = "harnesstester"
+difficulty = "easy"
+category = "software-engineering"
+tags = ["smoke", "python-uv"]
+
+[verifier]
+timeout_sec = 600.0
+# The verifier only exports /app (tests/test.sh), so it must run in the agent's container.
+environment_mode = "shared"
+
+[agent]
+timeout_sec = 1200.0
+
+[environment]
+network_mode = "public"
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240

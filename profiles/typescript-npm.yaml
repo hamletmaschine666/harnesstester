@@ -1,0 +1,20 @@
+name: typescript-npm
+language: typescript
+agent_base_image: node:22-bookworm                 # FROM line for task environments
+eval_image: node:22-bookworm                       # build_test, acceptance build, arch_rules
+# Profile commands are argv lists; multi-step commands go through sh -c.
+build_cmd: ["sh", "-c", "npm install --no-audit --no-fund && npm run build"]
+test_cmd: ["sh", "-c", "npm install --no-audit --no-fund && npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml --coverage.enabled=true --coverage.provider=v8 --coverage.reporter=cobertura --coverage.reportsDirectory=coverage"]
+run_cmd: ["node", "dist/main.js"]
+junit_reports: "reports/junit.xml"
+coverage: { format: cobertura, path: "coverage/cobertura-coverage.xml" }
+sonar:
+  needs_build: false
+arch_rules: { tool: dependency-cruiser }           # M2 for this profile
+mutation: { tool: stryker }                        # M2
+judge_include: ["src/**", "package.json", "tsconfig.json", "README.md"]
+judge_exclude: ["node_modules/**", "dist/**", "coverage/**", "reports/**", "package-lock.json"]
+instruction_contract: |
+  - TypeScript on Node.js 22 with npm. `npm run build` must compile to `dist/main.js`.
+  - Tests use Vitest; `vitest` and `@vitest/coverage-v8` are devDependencies.
+cache_dirs: ["/root/.npm"]                         # npm cache, kept in a named volume

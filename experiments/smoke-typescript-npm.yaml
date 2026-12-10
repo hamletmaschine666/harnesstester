@@ -1,0 +1,11 @@
+name: smoke-typescript-npm
+description: Smoke test of the typescript-npm profile with the reference solution (Harbor oracle agent).
+task: ../tasks/smoke-typescript-npm
+profile: typescript-npm
+repeats: 1
+agents:
+  - { harness: oracle, model: reference }
+evaluators:
+  - type: build_test
+  - type: acceptance
+  - type: sonarqube

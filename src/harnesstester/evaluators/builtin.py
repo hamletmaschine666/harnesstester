@@ -35,16 +35,6 @@ class _NotYetImplemented(Evaluator):
         )
 
 
-# --- acceptance ------------------------------------------------------------------------------
-@register
-class AcceptanceEvaluator(_NotYetImplemented):
-    """Everything comes from the task's acceptance/run.toml."""
-
-    type = "acceptance"
-    version = "0.1.0"
-    settings_model = NoSettings
-
-
 # --- arch_rules ------------------------------------------------------------------------------
 class ArchRulesSettings(_Settings):
     rules: ExistingPath | None = None
