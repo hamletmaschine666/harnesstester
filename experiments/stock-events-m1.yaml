@@ -5,13 +5,16 @@ profile: java-maven          # language defaults for build_test, acceptance, arc
 repeats: 3
 concurrency: 2
 
+# Medium-tier models with medium reasoning effort (M1 plan §10 Q3): Anthropic Sonnet tier and
+# OpenAI's middle GPT-5.6 tier (sol > terra > luna by price in LiteLLM's model map, 2026-12-10).
+# Check the IDs against your provider accounts before a paid run (docs/runbook-m1.md).
 agents:
-  - { harness: opencode,  model: "anthropic/<model-id>", env: [ANTHROPIC_API_KEY] }
-  - { harness: opencode,  model: "openai/<model-id>",    env: [OPENAI_API_KEY] }
-  - { harness: goose,     model: "anthropic/<model-id>", env: [ANTHROPIC_API_KEY] }
-  - { harness: goose,     model: "openai/<model-id>",    env: [OPENAI_API_KEY] }
-  - { harness: openhands, model: "anthropic/<model-id>", env: [ANTHROPIC_API_KEY] }
-  - { harness: openhands, model: "openai/<model-id>",    env: [OPENAI_API_KEY] }
+  - { harness: opencode,  model: "anthropic/claude-sonnet-5-5", args: { reasoning_effort: medium }, env: [ANTHROPIC_API_KEY] }
+  - { harness: opencode,  model: "openai/gpt-5.6-terra",   args: { reasoning_effort: medium }, env: [OPENAI_API_KEY] }
+  - { harness: goose,     model: "anthropic/claude-sonnet-5-5", args: { reasoning_effort: medium }, env: [ANTHROPIC_API_KEY] }
+  - { harness: goose,     model: "openai/gpt-5.6-terra",   args: { reasoning_effort: medium }, env: [OPENAI_API_KEY] }
+  - { harness: openhands, model: "anthropic/claude-sonnet-5-5", args: { reasoning_effort: medium }, env: [ANTHROPIC_API_KEY] }
+  - { harness: openhands, model: "openai/gpt-5.6-terra",   args: { reasoning_effort: medium }, env: [OPENAI_API_KEY] }
 
 evaluators:
   - type: build_test          # image, test command and report paths come from the profile
@@ -20,7 +23,7 @@ evaluators:
   - type: trajectory_stats
   - type: arch_judge
     settings:
-      judges: ["anthropic/<judge-model-id>", "openai/<judge-model-id>"]
+      judges: ["anthropic/claude-sonnet-5-5", "openai/gpt-5.6-terra"]
       rubric: ../prompts/arch_judge.md
       judge_params: { reasoning_effort: medium }   # medium-tier judges, medium effort (M1 plan §10 Q3)
       token_budget: 120000

@@ -2,31 +2,42 @@
 
 Gives the same coding task to several CLI coding-agent harnesses × models, runs each attempt in a
 container via [Harbor](https://harborframework.com/docs), and scores the results with pluggable
-evaluators (build and tests, hidden acceptance tests, an LLM architecture judge, SonarQube, custom
-commands). Generation and evaluation are separate phases, so evaluators can be rerun on old trials
-without new agent runs.
+evaluators (build and tests, hidden acceptance tests, an LLM architecture judge, SonarQube,
+ArchUnit rules, custom commands). Generation and evaluation are separate phases, so evaluators can
+be rerun on old trials without new agent runs.
 
 - Requirements: [`specs/`](specs/) (current: [`2026-12-10_spec-v1-initial/spec.md`](specs/2026-12-10_spec-v1-initial/spec.md))
 - Implementation plans: [`plans/`](plans/), one file per milestone, ordered by timestamp
+- Running the M1 experiment on a workstation: [`docs/runbook-m1.md`](docs/runbook-m1.md)
 
-**Status: milestone M0 (scaffolding).** `validate` and `plan` work; config, profile and
-evaluator-settings validation is complete; the run pipeline works end to end with a fake executor.
-Harbor execution, the real evaluators, `evaluate`, `report` and `list` arrive in M1.
+**Status: milestone M1 (first end-to-end slice).** Harbor execution, all M1 evaluators, JSON +
+MongoDB + DuckDB storage, `evaluate`, `report`, `list`, `sync` and `index` work. Profiles:
+`java-maven`, `typescript-npm`, `python-uv`, each with an oracle smoke task.
 
 ## Prerequisites
 
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
-- Linux or macOS
-- From M1 on: Docker Engine with Compose, provider API keys
+- Linux or macOS with Docker Engine and Compose (Harbor runs every trial in a container;
+  evaluators run builds, tests and scanners in containers too)
+- Provider API keys for real agents and judges (not needed for oracle smoke runs)
+- About 4 GB of RAM for SonarQube
 
 ## Setup
 
 ```bash
 uv sync
-cp .env.example .env      # fill in API keys; .env is gitignored and never committed
+cp .env.example .env      # fill in keys; .env is gitignored and never committed
 ```
 
-Local services (SonarQube Community Build, MongoDB Community Edition), needed from M1:
+`.env` holds `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and either `SONAR_TOKEN` or
+`SONAR_ADMIN_PASSWORD`. With the admin password, harnesstester creates a SonarQube analysis token
+itself; on a fresh server it first sets the admin password to that value (SonarQube requires at
+least 12 characters with upper and lower case, a digit and a symbol). The token is kept in
+`~/.local/state/harnesstester/sonar.env` (mode 0600), never in the results.
+
+SonarQube Community Build and MongoDB Community Edition run from
+[`infra/docker-compose.yml`](infra/docker-compose.yml). harnesstester starts them when needed;
+to start them yourself:
 
 ```bash
 docker compose -f infra/docker-compose.yml up -d
@@ -34,27 +45,68 @@ docker compose -f infra/docker-compose.yml up -d
 
 On Linux, SonarQube needs `sudo sysctl -w vm.max_map_count=524288`.
 
-## Quickstart
+## Quickstart (no API keys)
+
+The smoke experiments use Harbor's `oracle` agent, which applies the task's reference solution:
 
 ```bash
-uv run harnesstester validate experiments/stock-events-m1.yaml
-uv run harnesstester plan experiments/stock-events-m1.yaml
+uv run harnesstester run experiments/smoke-java-maven.yaml
+uv run harnesstester report results/smoke-java-maven/<run-id>
 ```
 
-`validate` prints every error with file, line, column and field path and exits 1 on errors.
-`plan` prints the trial IDs (`<harness>__<model-slug>__r<k>`), the trial count and the number of
-judge calls.
+## Commands
 
-`run` with Harbor arrives in M1. To exercise the pipeline and the results tree now, use the
-hidden fake executor, which accepts any harness and writes synthetic trial outputs:
+| Command | What it does |
+| --- | --- |
+| `validate <experiment.yaml>` | Validate config, profile, task and evaluator settings; errors with file, line and field |
+| `plan <experiment.yaml>` | Print the trial list, trial count and judge calls |
+| `run <experiment.yaml>` | Run all trials via Harbor, then the evaluators. `--only <agent-slug>`, `--concurrency N`, `--no-eval`, `--dry-run`, `--yes`, `--no-mongo` |
+| `evaluate <run-dir>` | Run evaluators on existing trials. `--evaluator NAME`, `--trial ID` (repeatable), `--force` replaces scores, `--config <experiment.yaml>` takes the evaluators from a newer config, `--no-mongo` |
+| `report <run-dir>` | Write `report.md` (`--format csv`: `scores.csv`) into the run folder and print its path |
+| `list` | List runs under `results/` with status and trial counts |
+| `sync <run-dir>` | Push a run's JSON documents to MongoDB again |
+| `index <run-dir>` | Build `<run-dir>/index.duckdb` with `trials` and `scores` tables |
 
-```bash
-uv run harnesstester run --executor fake experiments/stock-events-m1.yaml
-```
+`run` asks for confirmation above 6 trials (`$HARNESSTESTER_CONFIRM_TRIALS`) unless `--yes`.
+Before any agent runs, it checks that Docker, MongoDB and the services the evaluators need
+(SonarQube) are reachable, and exits with code 3 if not.
 
-M1 evaluators are registered but not implemented yet, so a fake run records error scores for them
-and exits with code 2. Exit codes: 0 success, 1 validation error, 2 trials or evaluators failed,
-3 infrastructure error.
+Exit codes: 0 success, 1 validation error, 2 trials or evaluators failed, 3 infrastructure error.
+
+## Evaluators
+
+| Type | Scores |
+| --- | --- |
+| `build_test` | `build_ok`, `tests_run`, `tests_failed`, `tests_skipped`, `test_pass_rate`, `line_coverage`, `branch_coverage` |
+| `acceptance` | `acceptance_passed`, `acceptance_total`, `acceptance_pass_rate` (hidden tests from the task's `acceptance/`; skipped without it) |
+| `arch_judge` | per judge: `architecture_style` (label + confidence), `secondary_styles`, `decision.<key>`; `agreement` with two or more judges |
+| `sonarqube` | `bugs`, `vulnerabilities`, `code_smells`, `duplicated_lines_density`, `cognitive_complexity`, `ncloc`, `sqale_rating` |
+| `arch_rules` | `arch_rule.<rule>` (1 = violated) and `arch_violations_total` (Java/ArchUnit; other profiles in M2) |
+| `trajectory_stats` | `steps`, `agent_steps`, `tool_calls`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, `cost_usd`, `wall_time_s` |
+| `command` | whatever the command prints, e.g. [`scripts/loc_by_package.py`](scripts/loc_by_package.py) |
+
+Every evaluator works on a scratch copy of the exported workspace inside a container; the
+workspace itself is never modified. Raw outputs (build logs, reports, judge prompts and replies,
+SonarQube measures) go to `trials/<id>/artifacts/<evaluator>/`.
+
+LLM judges are called through LiteLLM with a strict JSON schema, temperature 0 and one retry on
+invalid JSON. Their input is the file tree plus source files up to `token_budget`; harness files
+(`AGENTS.md`, `.opencode/`, `.goose/`, `.openhands/`, ...) are never shown to them. For a key-free
+dry run of the judge path, set `HARNESSTESTER_JUDGE_REPLY=<file>` to a JSON verdict: every judge
+then returns that file.
+
+## Results
+
+Per run: `results/<experiment>/<run-id>/` with `experiment.resolved.yaml`,
+`profile.resolved.yaml`, `run.json`, `run.log`, `harbor/` (Harbor's job folders) and
+`trials/<trial-id>/` holding `trial.json`, `workspace/`, `trajectory.json`, `logs/`,
+`scores/<evaluator>.json` and `artifacts/<evaluator>/`. The JSON files are the source of truth;
+MongoDB (`harnesstester` database: `runs`, `trials`, `scores`) receives every document as it is
+written, and `index.duckdb` is rebuilt from the files on demand.
+
+API key values never enter configs, Harbor job files, CLI arguments or results: configs name
+environment variables only, values reach Harbor through its process environment, and every run
+ends with a scan that masks and reports any key value found in the results tree.
 
 ## Repository layout
 
@@ -63,29 +115,31 @@ src/harnesstester/
   cli.py                 Typer CLI
   config/                experiment models, YAML loading, validation, trial expansion
   profiles/              toolchain profile models, loader, settings resolution
-  run/                   records (TrialRecord, Score, RunRecord), results-tree layout, pipeline
-  executors/             Executor interface, HarborExecutor (M1), FakeExecutor
-  evaluators/            Evaluator interface, registry, built-in evaluators, FakeEvaluator
-  storage/               storage interfaces, JSON file store
-profiles/                toolchain profiles (java-maven; typescript-npm and python-uv in M1)
-tasks/                   Harbor task folders
-experiments/             experiment configs
+  run/                   records, results-tree layout, run/evaluate/sync pipeline
+  executors/             Executor interface, HarborExecutor, FakeExecutor
+  evaluators/            one module per evaluator type, registry
+  judges/                judge prompt builder and LLM clients
+  parsers/               JUnit, JaCoCo and Cobertura parsers
+  infra/                 Compose services, SonarQube API client
+  storage/               JSON file store, MongoDB sink, DuckDB index
+  report/                aggregation, Markdown and CSV
+  containers.py          docker CLI wrapper used by evaluators
+profiles/                java-maven, typescript-npm, python-uv
+tasks/                   stock-events, stock-events-open, smoke-<profile>
+experiments/             stock-events-m1 (18 trials), stock-events-open-m1, smoke and oracle configs
 prompts/  scripts/       judge rubric and command-evaluator scripts
 infra/docker-compose.yml SonarQube + MongoDB
 tests/unit/              no Docker, no network
-tests/integration/       marked `integration`, opt-in
-results/                 run output (gitignored)
+tests/integration/       marked `integration`: Docker, SonarQube, MongoDB; no API keys
 ```
-
-Results tree per run: `results/<experiment>/<run-id>/` with `experiment.resolved.yaml`,
-`run.json`, `run.log` and `trials/<trial-id>/` holding `trial.json`, `workspace/`,
-`trajectory.json`, `logs/`, `scores/<evaluator>.json` and `artifacts/<evaluator>/`.
 
 ## Experiment configs
 
 See [`experiments/stock-events-m1.yaml`](experiments/stock-events-m1.yaml) and spec Appendix A.
 Relative paths resolve against the config file's directory. Configs reference environment variable
-*names* only (`agents[].env`); values come from your shell or `.env` and are never stored.
+*names* only (`agents[].env`); values come from your shell or `.env`. `agents[].args` go to the
+Harbor agent, e.g. `{ reasoning_effort: medium }` or `{ version: "1.19.6" }` to pin the harness
+CLI (defaults in `src/harnesstester/executors/harbor_defaults.py`).
 
 Profiles are found in this order: `--profiles-dir`, `$HARNESSTESTER_PROFILES_DIR`, the nearest
 `profiles/` folder above the config file, `./profiles`.
@@ -97,9 +151,15 @@ Profiles are found in this order: `--profiles-dir`, `$HARNESSTESTER_PROFILES_DIR
 2. Start the Dockerfile `FROM` the profile's `agent_base_image`; never reference `acceptance/`.
 3. Copy `tests/test.sh` from `tasks/stock-events/`: it only exports the workspace to
    `/logs/verifier/workspace/` and writes `reward.txt`. Build and tests run in evaluators.
+   `task.toml` needs `[verifier] environment_mode = "shared"` so the script sees `/app`.
 4. State the profile's `instruction_contract` lines word for word in `instruction.md`.
-5. Optional: `acceptance/` with hidden black-box tests and `run.toml` (spec 3.3);
-   `solution/solve.sh` as a reference solution.
+5. Optional: `acceptance/` with hidden black-box tests and `run.toml` (an `image` or a
+   `dockerfile`, a `command`, and a `result_file` in JUnit or `{"passed": n, "total": m}` format;
+   the command gets `/work` (the built app, read-only), `/acceptance` and `APP_CMD`);
+   `solution/solve.sh` as a reference solution for the oracle agent; `arch_rules/` with ArchUnit
+   test classes in package `harnesstester.archrules`.
+
+`validate` checks the required files, `run.toml` and the contract lines.
 
 ## How to add an evaluator
 
@@ -139,12 +199,18 @@ Profiles are found in this order: `--profiles-dir`, `$HARNESSTESTER_PROFILES_DIR
 
 Evaluators read the workspace, trajectory and logs (never modify them), write raw output to
 `ctx.artifacts_dir`, and raise on failure: the pipeline stores an error score and continues.
-Generated code must only run inside containers.
+Generated code only runs inside containers (`ctx.containers.run(...)` on a
+`copy_workspace(...)` scratch copy). An evaluator that needs a service overrides `preflight()`
+so a run fails fast before any agent starts.
+
+For one-off metrics, the `command` evaluator is simpler: any script that prints a JSON list of
+`{"metric": ..., "value": ...}` objects as its last line.
 
 ## How to add a profile
 
 Add `profiles/<name>.yaml` (the `name` field must equal the file name); see
-`profiles/java-maven.yaml` and spec 3.5 for the attributes.
+`profiles/java-maven.yaml` and spec 3.5 for the attributes. Add a smoke task and experiment
+(copy `tasks/smoke-java-maven/`) and check it with an oracle run.
 
 ## Development
 
@@ -154,8 +220,13 @@ Quality gates (all must pass, no Docker needed):
 uv run ruff check && uv run ruff format --check && uv run mypy --strict src/ && uv run pytest
 ```
 
-Integration tests need Docker and are opt-in:
+Integration tests need Docker, registry access and SonarQube credentials (`SONAR_TOKEN` or
+`SONAR_ADMIN_PASSWORD`), but no API keys:
 
 ```bash
 uv run pytest -m integration
 ```
+
+Hosts that need special container networking (a proxy, custom CA) can set
+`HARNESSTESTER_DOCKER_NETWORK`, `HARNESSTESTER_CONTAINER_ENV` (variable names to pass into
+evaluator containers) and `HARNESSTESTER_CONTAINER_MOUNTS` (`src:dst[:ro]`, comma-separated).
