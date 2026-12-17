@@ -138,3 +138,34 @@ def test_resolved_dict_has_env_names_and_resolved_settings(make_config: MakeConf
 def test_error_format() -> None:
     err = FieldError(Path("x.yaml"), "repeats", "too small", line=3, col=10)
     assert err.format() == "x.yaml:3:10: repeats: too small"
+
+
+def test_validate_experiment_is_repeatable_on_one_snapshot(
+    make_config: Callable[..., Path],
+) -> None:
+    from harnesstester.loading.experiment import read_experiment, validate_experiment
+
+    source = read_experiment(make_config())
+    first = validate_experiment(source, harnesses=None)
+    second = validate_experiment(source, harnesses=None)
+    assert first.loaded is not None and first.errors == ()
+    assert first.loaded.config == second.loaded.config  # type: ignore[union-attr]
+
+
+def test_task_checks_are_pure_functions_of_a_snapshot(tmp_path: Path) -> None:
+    from harnesstester.tasks.check import TaskSnapshot, task_errors
+
+    snapshot = TaskSnapshot(
+        tmp_path,
+        files=frozenset({"task.toml", "instruction.md", "environment/Dockerfile"}),
+        has_acceptance=True,
+        run_toml=(
+            'command = ["sh", "run.sh"]\nresult_file = "r.xml"\n'
+            'result_format = "junit"\ndockerfile = "Dockerfile"\n'
+        ),
+        environment={"environment/Dockerfile": "COPY acceptance /x"},
+    )
+    messages = [e.message for e in task_errors(snapshot)]
+    assert messages[0] == "required task file is missing"  # tests/test.sh
+    assert "not found: Dockerfile" in messages
+    assert any("must not reference" in m for m in messages)

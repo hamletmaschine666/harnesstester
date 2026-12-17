@@ -14,11 +14,16 @@ from pydantic import AfterValidator, ValidationInfo
 from harnesstester.config.context import get_context
 
 
+def resolve_path(value: Path, base_dir: Path | None) -> Path:
+    """``value`` made absolute against ``base_dir`` (the config's folder)."""
+    if not value.is_absolute() and base_dir is not None:
+        value = base_dir / value
+    return value.expanduser().resolve()
+
+
 def _resolve(value: Path, info: ValidationInfo) -> Path:
     ctx = get_context(info)
-    if not value.is_absolute() and ctx is not None and ctx.base_dir is not None:
-        value = ctx.base_dir / value
-    return value.expanduser().resolve()
+    return resolve_path(value, ctx.base_dir if ctx is not None else None)
 
 
 def _resolve_existing(value: Path, info: ValidationInfo) -> Path:
