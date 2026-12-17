@@ -112,10 +112,14 @@ ends with a scan that masks and reports any key value found in the results tree.
 
 ```
 src/harnesstester/
-  cli.py                 Typer CLI
-  config/                experiment models, YAML loading, validation, trial expansion
-  profiles/              toolchain profile models, loader, settings resolution
-  run/                   records, results-tree layout, run/evaluate/sync pipeline
+  cli.py                 Typer CLI (parses options, builds requests)
+  compose.py             composition root: reads the host environment, builds services
+  fs.py                  atomic file writes (the only place that writes files)
+  domain/                run/trial records, results-tree layout (pure)
+  config/                experiment models, YAML I/O, trial expansion
+  loading/               read an experiment and its profile, then validate (pure)
+  profiles/              toolchain profile models and loader
+  run/                   evaluation plan (pure), request/service bundles, run/evaluate/sync pipeline
   executors/             Executor interface, HarborExecutor, FakeExecutor
   evaluators/            one module per evaluator type, registry
   judges/                judge prompt builder and LLM clients
@@ -130,6 +134,7 @@ experiments/             stock-events-m1 (18 trials), stock-events-open-m1, smok
 prompts/  scripts/       judge rubric and command-evaluator scripts
 infra/docker-compose.yml SonarQube + MongoDB
 tests/unit/              no Docker, no network
+tests/architecture/      ADR 0001 checks (host access, writes, frozen models)
 tests/integration/       marked `integration`: Docker, SonarQube, MongoDB; no API keys
 ```
 
@@ -214,11 +219,36 @@ Add `profiles/<name>.yaml` (the `name` field must equal the file name); see
 
 ## Development
 
-Quality gates (all must pass, no Docker needed):
+### Quality gate
+
+Code quality is checked by tools, not by reviewers or AI agents. The rules are in
+[ADR 0001](docs/adr/0001-functional-core-imperative-shell.md); the gate enforces them:
+
+| Check | Tool |
+|-------|------|
+| Lint, function size limits, no flag parameters | `ruff check` |
+| Formatting | `ruff format --check` |
+| Types | `mypy --strict` |
+| Layers, no import cycles | `lint-imports` (import-linter) |
+| Host access only in `compose.py`, writes only via `fs.py`, frozen models | `tests/architecture/` |
+| Unit tests, coverage ≥ 90 % | `pytest --cov` |
+
+Install the git hook once per clone. After that, every commit runs the gate, and a failing check
+stops the commit:
 
 ```bash
-uv run ruff check && uv run ruff format --check && uv run mypy --strict src/ && uv run pytest
+uv run pre-commit install
 ```
+
+Run the whole gate by hand (no Docker needed):
+
+```bash
+uv run pre-commit run --all-files
+```
+
+The same hooks run in CI (`.github/workflows/quality.yml`) on every push and pull request.
+In Claude Code sessions, `.claude/settings.json` installs the hook at session start and refuses
+commits that skip it.
 
 Integration tests need Docker, registry access and SonarQube credentials (`SONAR_TOKEN` or
 `SONAR_ADMIN_PASSWORD`), but no API keys:

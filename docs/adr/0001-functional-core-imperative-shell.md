@@ -1,6 +1,8 @@
 # ADR 0001: Functional core, imperative shell
 
-- **Status:** Proposed (2026-12-17)
+- **Status:** Accepted (2026-12-17), with the clarifications in §2.1. The code was brought in line by
+  the refactor in `plans/2026-12-17T20-32-56Z_adr0001-refactor-plan.md`; see the resolution table in the
+  [review](0001-review-2026-12-17.md#5-resolution).
 - **Scope:** all of `src/harnesstester`: runner, evaluators, storage, reports, CLI and the planned terminal (`plans/2026-12-17T09-00-00Z_tui-design.md`).
 - **Replaces:** nothing. It generalises §5 and §11 of the terminal design to the whole codebase.
 
@@ -147,10 +149,26 @@ foundation          errors, globs
 - Errors that a caller is expected to handle are values or typed exceptions from `errors.py`,
   never bare `Exception`.
 
+### 2.1 Clarifications made at acceptance
+
+- **Clock reads (R2).** A performer may read the clock to timestamp what it observes (`started_at`,
+  `finished_at`, a polling deadline). A *decision* that depends on time gets the time as a parameter
+  (`new_run_id(now)`, `RunRequest.now`).
+- **Adapter state (R3).** An adapter may keep one documented piece of internal state when it is a
+  cache or a circuit breaker and does not change what callers must do or in which order:
+  `SonarServer._token` (token cache) and `MongoSink.failed` (stop writing after the first outage).
+  Everything else on adapters is set in the constructor and never rebound.
+- **Evaluator registry (R6, review L9).** Import-time registration stays a plain module dict.
+  It is write-once, duplicate names raise, and tests register and unregister test evaluators.
+  Freezing it would only make those tests patch around it.
+- **Composition root (R2).** Only `compose.py` (`HostEnvironment.capture()`) reads `os.environ`,
+  the working directory, the home directory and the user id. `judges/client.py` may also touch
+  `os.environ`, only to keep LiteLLM from reading keys from it. `cli.py` reads nothing itself.
+
 ## 3. Enforcement
 
-Added to `pyproject.toml` once the review findings are fixed (or with per-file ignores that list
-each remaining exception and the finding it belongs to):
+The gate is run by tools, not by judgement: a change that breaks a rule cannot be committed or
+merged. The settings live in `pyproject.toml`; each per-file ignore states its reason there.
 
 ```toml
 [tool.ruff.lint]
@@ -167,16 +185,33 @@ max-returns = 6
 max-statements = 40
 
 [tool.ruff.lint.per-file-ignores]
-"src/harnesstester/cli.py" = ["FBT001", "FBT002"]   # R8 exception: Typer options
+"src/harnesstester/cli.py" = ["FBT001", "FBT002", "PLR0913"]   # R8 exception: Typer options
+"tests/**" = ["FBT001", "FBT002", "FBT003", "PLR0913"]          # fixtures, parametrised cases
+"tasks/**" = ["C90", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "FBT"]  # experiment inputs
 ```
 
-Further checks:
+| Check | Tool | Rules |
+|-------|------|-------|
+| Lint, function limits, flag parameters | `ruff check` | R7, R8, R3 (no rebound globals) |
+| Formatting | `ruff format --check` | – |
+| Types | `mypy --strict` | R10 |
+| Layers, no cycles | `lint-imports` (import-linter `layers` contract) | R9 |
+| Host access only in the composition root | `tests/architecture/test_adr0001.py` (AST scan) | R2 |
+| Writes only through `fs.py` | `tests/architecture/test_adr0001.py` (AST scan) | R4 |
+| Every dataclass and Pydantic model frozen | `tests/architecture/test_adr0001.py` (imports every module) | R3 |
+| Unit tests, coverage ≥ 90 % | `pytest --cov` | – |
 
-- `import-linter` contracts for R9 (`layers` and `independence`), run with the other gates.
-- A unit test walks the domain packages and asserts every dataclass is frozen and every Pydantic
-  model has `frozen=True` (R3).
-- A grep-based test fails if `os.environ` appears outside the allowed entry-point modules (R2).
-- Code review checks R1, R4, R5 and R6, which no tool can check.
+Where it runs:
+
+- **pre-commit hook** (`.pre-commit-config.yaml`): every check above, with the tool versions pinned
+  in `uv.lock`. Install with `uv run pre-commit install`.
+- **CI** (`.github/workflows/quality.yml`): the same hooks on every push and pull request.
+- **Claude Code sessions** (`.claude/settings.json`): a SessionStart hook installs the pre-commit
+  hook, and a PreToolUse hook (`.claude/hooks/guard_git_commit.sh`) refuses commits that skip
+  hooks, so an agent cannot bypass the gate either.
+
+R1, R5 and R6 have no tool check; the architecture tests and the limits catch most of their
+symptoms (I/O in deep functions, long if-chains, large bodies).
 
 ## 4. Consequences
 
@@ -191,8 +226,8 @@ Further checks:
 
 - More small types (parameter objects, protocols, effect values) and more files.
 - Some code moves from where it is used into a pure module, which can feel indirect.
-- The existing code needs refactoring before the rules can be switched on
-  (see the [review](0001-review-2026-12-17.md)). It is about 4 days of work and changes no behaviour.
+- The existing code had to be refactored before the rules could be switched on
+  (see the [review](0001-review-2026-12-17.md)). That is done; it changed no behaviour.
 
 **Trade-offs accepted**
 

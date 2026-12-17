@@ -71,8 +71,8 @@ pulled). Each run writes to a temporary folder.
 ```bash
 uv run python - <<'EOF'
 import litellm
-from harnesstester.secrets_env import merged_environ
-env = merged_environ()
+from harnesstester.compose import HostEnvironment
+env = HostEnvironment.capture().merged
 for model, key in [("anthropic/claude-sonnet-5-5", "ANTHROPIC_API_KEY"),
                    ("openai/gpt-5.6-terra", "OPENAI_API_KEY")]:
     r = litellm.completion(model=model, api_key=env[key], max_tokens=16,
