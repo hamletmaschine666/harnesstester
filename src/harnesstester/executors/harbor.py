@@ -14,7 +14,7 @@ import logging
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
@@ -110,25 +110,39 @@ def default_harbor_cmd() -> list[str]:
     return [found] if found else ["harbor"]
 
 
+EXCEPTION_STATUS: tuple[tuple[Callable[[str], bool], TrialStatus], ...] = (
+    (lambda t: t == "AgentTimeoutError", TrialStatus.TIMEOUT),
+    (lambda t: t in VERIFIER_EXCEPTIONS, TrialStatus.VERIFIER_FAILED),
+    (
+        lambda t: t in INFRA_EXCEPTIONS or "Docker" in t or "Environment" in t,
+        TrialStatus.INFRA_ERROR,
+    ),
+)
+"""Harbor exception type -> trial status, first match wins; anything else is an agent failure."""
+
+
+def exception_outcome(exc: Mapping[str, Any]) -> tuple[TrialStatus, str]:
+    etype = str(exc.get("exception_type", ""))
+    message = f"{etype}: {exc.get('exception_message', '')}".strip()
+    status = next((s for match, s in EXCEPTION_STATUS if match(etype)), TrialStatus.AGENT_FAILED)
+    return status, message
+
+
+def _has_files(folder: Path) -> bool:
+    return folder.is_dir() and any(folder.iterdir())
+
+
 def classify(result: Mapping[str, Any] | None, workspace: Path) -> tuple[TrialStatus, str | None]:
     """Map Harbor's trial result to a ``TrialStatus`` (FR-RUN-6) plus a message."""
     if result is None:
         return TrialStatus.INFRA_ERROR, "Harbor produced no trial result"
     exc = result.get("exception_info") or None
     if exc:
-        etype = str(exc.get("exception_type", ""))
-        message = f"{etype}: {exc.get('exception_message', '')}".strip()
-        if etype == "AgentTimeoutError":
-            return TrialStatus.TIMEOUT, message
-        if etype in VERIFIER_EXCEPTIONS:
-            return TrialStatus.VERIFIER_FAILED, message
-        if etype in INFRA_EXCEPTIONS or "Docker" in etype or "Environment" in etype:
-            return TrialStatus.INFRA_ERROR, message
-        return TrialStatus.AGENT_FAILED, message
+        return exception_outcome(exc)
     rewards = (result.get("verifier_result") or {}).get("rewards") or {}
     if float(rewards.get("reward", 0.0)) < 1.0:
         return TrialStatus.VERIFIER_FAILED, "verifier reported reward < 1 (workspace export failed)"
-    if not workspace.is_dir() or not any(workspace.iterdir()):
+    if not _has_files(workspace):
         return TrialStatus.VERIFIER_FAILED, "exported workspace is missing or empty"
     return TrialStatus.SUCCEEDED, None
 

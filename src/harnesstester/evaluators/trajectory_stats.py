@@ -8,11 +8,12 @@ Figures that cannot be determined become skipped scores, not errors.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
 
-from harnesstester.domain.records import Score, ScoreStatus
+from harnesstester.domain.records import Score, ScoreStatus, TrialRecord
 from harnesstester.evaluators.base import Evaluator, NoSettings, TrialContext
 from harnesstester.evaluators.registry import register
 
@@ -53,6 +54,54 @@ def trajectory_figures(traj: dict[str, Any]) -> dict[str, float | None]:
     }
 
 
+FIGURES = (
+    "steps",
+    "agent_steps",
+    "tool_calls",
+    "prompt_tokens",
+    "completion_tokens",
+    "cached_tokens",
+    "cost_usd",
+)
+STEP_FIGURES = frozenset({"steps", "agent_steps", "tool_calls"})
+NO_TRAJECTORY = "no trajectory.json for this trial"
+
+
+def read_trajectory(path: Path) -> dict[str, Any] | None:
+    """The trajectory JSON object; ``None`` when the file is missing, ``ValueError`` if bad."""
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"trajectory.json is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("trajectory.json is not a JSON object")
+    return data
+
+
+def wall_time(trial: TrialRecord) -> float | None:
+    if trial.duration_s is not None:
+        return trial.duration_s
+    if trial.started_at and trial.finished_at:
+        return (trial.finished_at - trial.started_at).total_seconds()
+    return None
+
+
+def trial_figures(traj: dict[str, Any] | None, trial: TrialRecord) -> dict[str, float | None]:
+    """Figures from the trajectory, with tokens and cost falling back to the trial record."""
+    figures = trajectory_figures(traj) if traj is not None else dict.fromkeys(FIGURES)
+    fallbacks = {
+        "prompt_tokens": trial.tokens_in,
+        "completion_tokens": trial.tokens_out,
+        "cost_usd": trial.cost_usd,
+    }
+    for key, value in fallbacks.items():
+        if figures[key] is None and value is not None:
+            figures[key] = float(value)
+    return {**figures, "wall_time_s": wall_time(trial)}
+
+
 @register
 class TrajectoryStatsEvaluator(Evaluator):
     type = "trajectory_stats"
@@ -61,52 +110,11 @@ class TrajectoryStatsEvaluator(Evaluator):
     requires_workspace = False
 
     def evaluate(self, ctx: TrialContext, settings: BaseModel) -> list[Score]:
-        trial = ctx.trial
-        figures: dict[str, float | None] = dict.fromkeys(
-            [
-                "steps",
-                "agent_steps",
-                "tool_calls",
-                "prompt_tokens",
-                "completion_tokens",
-                "cached_tokens",
-                "cost_usd",
-            ]
-        )
-        note = "no trajectory.json for this trial"
-        if ctx.trajectory.is_file():
-            try:
-                data = json.loads(ctx.trajectory.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                raise ValueError(f"trajectory.json is not valid JSON: {exc}") from exc
-            if not isinstance(data, dict):
-                raise ValueError("trajectory.json is not a JSON object")
-            figures = trajectory_figures(data)
-        fallbacks = {
-            "prompt_tokens": trial.tokens_in,
-            "completion_tokens": trial.tokens_out,
-            "cost_usd": trial.cost_usd,
-        }
-        for key, value in fallbacks.items():
-            if figures[key] is None and value is not None:
-                figures[key] = float(value)
-        figures["wall_time_s"] = trial.duration_s
-        if figures["wall_time_s"] is None and trial.started_at and trial.finished_at:
-            figures["wall_time_s"] = (trial.finished_at - trial.started_at).total_seconds()
+        figures = trial_figures(read_trajectory(ctx.trajectory), ctx.trial)
+        return [self._figure_score(ctx, metric, value) for metric, value in figures.items()]
 
-        scores = []
-        for metric, value in figures.items():
-            if value is None:
-                scores.append(
-                    self.status_score(
-                        ctx.trial_id,
-                        ScoreStatus.SKIPPED,
-                        note
-                        if metric in ("steps", "agent_steps", "tool_calls")
-                        else "not reported",
-                        metric=metric,
-                    )
-                )
-            else:
-                scores.append(self.score(ctx, metric, value=value))
-        return scores
+    def _figure_score(self, ctx: TrialContext, metric: str, value: float | None) -> Score:
+        if value is not None:
+            return self.score(ctx, metric, value=value)
+        note = NO_TRAJECTORY if metric in STEP_FIGURES else "not reported"
+        return self.status_score(ctx.trial_id, ScoreStatus.SKIPPED, note, metric=metric)

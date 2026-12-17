@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Self
+from typing import Any, NamedTuple, Self
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError, model_validator
 
@@ -100,6 +100,15 @@ class JudgeReplyError(Exception):
     pass
 
 
+class JudgeRequest(NamedTuple):
+    """One judge call: which model, the prompt, the reply schema and model parameters."""
+
+    judge: str
+    built: BuiltPrompt
+    schema: dict[str, Any]
+    params: dict[str, Any]
+
+
 @register
 class ArchJudgeEvaluator(Evaluator):
     type = "arch_judge"
@@ -137,7 +146,8 @@ class ArchJudgeEvaluator(Evaluator):
             built = build_prompt(ctx.workspace, inputs, count)
             manifests[judge] = built.manifest(settings.token_budget)
             try:
-                verdict = self._ask(ctx, client, judge, built, schema, settings.judge_params)
+                request = JudgeRequest(judge, built, schema, settings.judge_params)
+                verdict = self._ask(ctx, client, request)
                 judge_scores = self._scores(ctx, judge, verdict, settings)
             except Exception as exc:
                 judge_scores = [self._error(ctx, judge, STYLE, f"{type(exc).__name__}: {exc}")]
@@ -150,14 +160,9 @@ class ArchJudgeEvaluator(Evaluator):
         return scores
 
     def _ask(
-        self,
-        ctx: TrialContext,
-        client: JudgeClient,
-        judge: str,
-        built: BuiltPrompt,
-        schema: dict[str, Any],
-        params: dict[str, Any],
+        self, ctx: TrialContext, client: JudgeClient, request: JudgeRequest
     ) -> ArchJudgeVerdict:
+        judge, built, schema, params = request
         slug = model_slug(judge)
         prompt = built.text
         ctx.write_artifact(f"{slug}.prompt.md", prompt)

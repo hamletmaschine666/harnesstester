@@ -1,0 +1,39 @@
+# Quality gate (ADR 0001, plans/2026-12-17T20-32-56Z_adr0001-refactor-plan.md R8).
+# Local hooks run the tool versions pinned in uv.lock. The same hooks run in CI
+# (.github/workflows/quality.yml). Run everything by hand with:
+#   uv run pre-commit run --all-files
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit, manual]
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check (lint, limits, flag parameters)
+        entry: uv run --frozen ruff check
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run --frozen ruff format --check
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: mypy
+        name: mypy --strict
+        entry: uv run --frozen mypy
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: import-linter
+        name: import-linter (layers, no cycles)
+        entry: uv run --frozen lint-imports
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: pytest
+        name: pytest (unit + architecture tests, coverage >= 90 %)
+        entry: uv run --frozen pytest -q -p no:cacheprovider --cov=harnesstester --cov-report=term:skip-covered
+        language: system
+        pass_filenames: false
+        always_run: true

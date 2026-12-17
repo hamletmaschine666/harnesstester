@@ -39,7 +39,30 @@ target-version = "py312"
 extend-exclude = ["specs", "plans"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PTH", "N"]
+# ADR 0001: C90 + PLR09xx keep functions small (R7), FBT bans flag parameters (R8),
+# PLW0602/PLW0603 ban module globals that functions rebind (R3).
+select = [
+    "E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PTH", "N",
+    "C90", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLW0602", "PLW0603", "FBT",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-branches = 12
+max-returns = 6
+max-statements = 40
+
+[tool.ruff.lint.per-file-ignores]
+# ADR 0001 R8 exception: Typer declares options as function parameters (booleans included).
+"src/harnesstester/cli.py" = ["FBT001", "FBT002", "PLR0913"]
+# Tests: fixtures and parametrised cases are naturally parameter-heavy.
+"tests/**" = ["FBT001", "FBT002", "FBT003", "PLR0913"]
+# Task assets are experiment inputs that run inside the task's own container, not runner code
+# (ADR 0001 scope); changing them would change the experiment.
+"tasks/**" = ["C90", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "FBT"]
 
 [tool.mypy]
 strict = true
@@ -76,3 +99,10 @@ layers = [
     "harnesstester.config",
     "harnesstester.errors | harnesstester.globs | harnesstester.fs",
 ]
+
+[tool.coverage.run]
+source = ["harnesstester"]
+branch = false
+
+[tool.coverage.report]
+fail_under = 90
