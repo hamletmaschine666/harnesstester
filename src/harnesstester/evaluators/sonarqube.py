@@ -15,9 +15,9 @@ from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
-from harnesstester.containers import ContainerOptions, Mount, copy_workspace
+from harnesstester.containers import ContainerSpec, Mount, copy_workspace
 from harnesstester.domain.records import Score, ScoreStatus
-from harnesstester.evaluators.base import Evaluator, TrialContext
+from harnesstester.evaluators.base import Evaluator, EvaluatorServices, TrialContext
 from harnesstester.evaluators.registry import register
 from harnesstester.judges.prompt_builder import HARNESS_FILES
 from harnesstester.profiles.models import ToolchainProfile
@@ -81,14 +81,13 @@ class SonarqubeEvaluator(Evaluator):
             "image": profile.eval_image,
         }
 
-    def preflight(self, settings: BaseModel) -> None:
-        server = _real_server()
-        server.ensure_up()
-        server.token()
+    def preflight(self, settings: BaseModel, services: EvaluatorServices) -> None:
+        services.sonar.ensure_up()
+        services.sonar.token()
 
     def evaluate(self, ctx: TrialContext, settings: BaseModel) -> list[Score]:
         assert isinstance(settings, SonarqubeSettings)
-        scratch = copy_workspace(ctx.workspace, ctx.scratch_dir())
+        scratch = copy_workspace(ctx.workspace, ctx.scratch_dir)
         try:
             return self._evaluate(ctx, settings, scratch)
         finally:
@@ -97,11 +96,13 @@ class SonarqubeEvaluator(Evaluator):
     def _evaluate(self, ctx: TrialContext, s: SonarqubeSettings, scratch: Path) -> list[Score]:
         if s.needs_build:
             build = ctx.containers.run(
-                s.image,
-                s.build_cmd,
-                mounts=[Mount(str(scratch), SRC), *ctx.cache_mounts()],
-                workdir=SRC,
-                timeout_s=s.timeout_minutes * 60,
+                ContainerSpec(
+                    image=s.image,
+                    cmd=s.build_cmd,
+                    mounts=[Mount(str(scratch), SRC), *ctx.cache_mounts()],
+                    workdir=SRC,
+                    timeout_s=s.timeout_minutes * 60,
+                )
             )
             ctx.write_artifact("build.log", build.output)
             build.raise_for_docker()
@@ -110,11 +111,11 @@ class SonarqubeEvaluator(Evaluator):
                 return self._errors(ctx, f"build failed ({why}); see artifacts/build.log")
         _open_permissions(scratch)  # the scanner image runs as a non-root user
 
-        server = ctx.sonar if ctx.sonar is not None else _real_server()
+        server = ctx.services.sonar
         server.ensure_up()
         token = server.token()
         key = project_key(ctx.experiment or ctx.trial.experiment, ctx.trial.run_id, ctx.trial_id)
-        network, url = server.scanner_endpoint(ContainerOptions.from_environ().network)
+        network, url = server.scanner_endpoint(ctx.services.container_network)
         props = {
             **default_properties(ctx.profile),
             **s.properties,
@@ -123,13 +124,15 @@ class SonarqubeEvaluator(Evaluator):
             "sonar.scanner.metadataFilePath": f"{SRC}/.scannerwork/report-task.txt",
         }
         scan = ctx.containers.run(
-            s.scanner_image,
-            ["sonar-scanner", *(f"-D{k}={v}" for k, v in props.items())],
-            mounts=[Mount(str(scratch), SRC)],
-            workdir=SRC,
-            env={"SONAR_HOST_URL": url, "SONAR_TOKEN": token},
-            timeout_s=s.timeout_minutes * 60,
-            network=network,
+            ContainerSpec(
+                image=s.scanner_image,
+                cmd=["sonar-scanner", *(f"-D{k}={v}" for k, v in props.items())],
+                mounts=[Mount(str(scratch), SRC)],
+                workdir=SRC,
+                env={"SONAR_HOST_URL": url, "SONAR_TOKEN": token},
+                timeout_s=s.timeout_minutes * 60,
+                network=network,
+            )
         )
         ctx.write_artifact("scanner.log", scan.output.replace(token, "***"))
         scan.raise_for_docker()
@@ -197,10 +200,3 @@ def _read_report(path: Path) -> dict[str, str]:
     if "ceTaskId" not in out:
         raise RuntimeError("report-task.txt has no ceTaskId")
     return out
-
-
-def _real_server() -> Any:
-    from harnesstester.infra.sonar import SonarServer
-    from harnesstester.secrets_env import merged_environ
-
-    return SonarServer(merged_environ())

@@ -3,21 +3,20 @@
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
 
 from harnesstester import __version__
+from harnesstester.compose import EXECUTORS, HostEnvironment, MongoMode
+from harnesstester.compose import profiles_dir as resolve_profiles_dir
+from harnesstester.compose import services as build_services
 from harnesstester.config.expand import expand, judges_per_trial
 from harnesstester.errors import ConfigError, ExitCode, InfraError
-from harnesstester.executors.base import Executor
-from harnesstester.executors.fake import FakeExecutor
-from harnesstester.executors.harbor import HarborExecutor
+from harnesstester.executors.harbor_defaults import SUPPORTED_HARNESSES
 from harnesstester.fs import write_text_atomic
 from harnesstester.loading.experiment import LoadedExperiment, load_experiment
-from harnesstester.storage.base import ResultSink
 
 app = typer.Typer(
     name="harnesstester",
@@ -26,7 +25,6 @@ app = typer.Typer(
     add_completion=False,
 )
 
-EXECUTORS: dict[str, type[Executor]] = {"harbor": HarborExecutor, "fake": FakeExecutor}
 CONFIRM_ENV = "HARNESSTESTER_CONFIRM_TRIALS"
 DEFAULT_CONFIRM_TRIALS = 6
 """Ask before running more trials than this unless --yes (NFR-7)."""
@@ -75,12 +73,14 @@ def _exit(code: ExitCode) -> NoReturn:
 
 
 def _load(
-    path: Path, profiles_dir: Path | None, executor: type[Executor] = HarborExecutor
+    path: Path,
+    host: HostEnvironment,
+    profiles_dir: Path | None,
+    harnesses: frozenset[str] | None = SUPPORTED_HARNESSES,
 ) -> LoadedExperiment:
+    pdir = resolve_profiles_dir(host, path, profiles_dir)
     try:
-        loaded = load_experiment(
-            path, profiles_dir=profiles_dir, harnesses=executor.SUPPORTED_HARNESSES
-        )
+        loaded = load_experiment(path, profiles_dir=pdir, harnesses=harnesses)
     except ConfigError as exc:
         for err in exc.errors:
             typer.echo(err.format(), err=True)
@@ -97,13 +97,8 @@ def _require_run_dir(run_dir: Path) -> None:
         _exit(ExitCode.VALIDATION_ERROR)
 
 
-def _sinks(no_mongo: bool) -> list[ResultSink]:
-    """Extra result sinks; MongoDB unless --no-mongo. Raises InfraError when it is down."""
-    if no_mongo:
-        return []
-    from harnesstester.storage.mongo import open_mongo_sink
-
-    return [open_mongo_sink()]
+def _mongo(no_mongo: bool) -> MongoMode:
+    return MongoMode.OFF if no_mongo else MongoMode.USE
 
 
 def _print_plan(loaded: LoadedExperiment, only: str | None = None) -> None:
@@ -128,7 +123,7 @@ def _print_plan(loaded: LoadedExperiment, only: str | None = None) -> None:
 @app.command()
 def validate(experiment: ExperimentArg, profiles_dir: ProfilesDirOpt = None) -> None:
     """Load and validate a config; print errors with file and field."""
-    loaded = _load(experiment, profiles_dir)
+    loaded = _load(experiment, HostEnvironment.capture(), profiles_dir)
     trials = expand(loaded.config)
     typer.echo(
         f"OK: {loaded.config.name} - profile {loaded.profile.name}, "
@@ -140,7 +135,7 @@ def validate(experiment: ExperimentArg, profiles_dir: ProfilesDirOpt = None) -> 
 @app.command()
 def plan(experiment: ExperimentArg, profiles_dir: ProfilesDirOpt = None) -> None:
     """Print the expanded trial list without running anything."""
-    _print_plan(_load(experiment, profiles_dir))
+    _print_plan(_load(experiment, HostEnvironment.capture(), profiles_dir))
 
 
 @app.command()
@@ -163,12 +158,15 @@ def run(
 ) -> None:
     """Create a run folder, execute all trials, then run evaluators unless --no-eval."""
     from harnesstester.run.pipeline import run_experiment
+    from harnesstester.run.services import RunRequest
 
-    executor_cls = EXECUTORS.get(executor)
-    if executor_cls is None:
+    host = HostEnvironment.capture()
+    factory = EXECUTORS.get(executor)
+    if factory is None:
         typer.echo(f"unknown executor '{executor}' (known: {', '.join(EXECUTORS)})", err=True)
         _exit(ExitCode.VALIDATION_ERROR)
-    loaded = _load(experiment, profiles_dir, executor_cls)
+    backend = factory(host)
+    loaded = _load(experiment, host, profiles_dir, backend.SUPPORTED_HARNESSES)
     if only is not None and not expand(loaded.config, only=only):
         slugs = ", ".join(a.slug for a in loaded.config.agents)
         typer.echo(f"--only '{only}' matches no agent (agents: {slugs})", err=True)
@@ -177,20 +175,14 @@ def run(
         _print_plan(loaded, only=only)
         return
     trials = expand(loaded.config, only=only)
-    threshold = int(os.environ.get(CONFIRM_ENV, DEFAULT_CONFIRM_TRIALS))
+    threshold = int(host.process.get(CONFIRM_ENV, DEFAULT_CONFIRM_TRIALS))
     if len(trials) > threshold and not yes:
         judges = judges_per_trial(loaded.config)
         typer.confirm(f"Run {len(trials)} trials ({len(trials) * judges} judge calls)?", abort=True)
     try:
-        sinks = _sinks(no_mongo)  # MongoDB down -> exit 3 before any agent runs
-        result = run_experiment(
-            loaded,
-            executor_cls(),
-            evaluate=not no_eval,
-            only=only,
-            concurrency=concurrency,
-            sinks=sinks,
-        )
+        services = build_services(host, _mongo(no_mongo))  # MongoDB down: exit 3 first
+        request = RunRequest(only=only, concurrency=concurrency, evaluate=not no_eval)
+        result = run_experiment(loaded, request, backend, services)
     except InfraError as exc:
         typer.echo(f"infrastructure error: {exc}", err=True)
         _exit(ExitCode.INFRA_ERROR)
@@ -226,18 +218,15 @@ def evaluate(
 ) -> None:
     """Run evaluators on existing trials. Skips trials that already have scores unless --force."""
     from harnesstester.run.pipeline import evaluate_run
+    from harnesstester.run.services import EvaluationRequest
 
     _require_run_dir(run_dir)
+    request = EvaluationRequest(
+        run_dir, config=config, only_evaluators=evaluator, only_trials=trial, force=force
+    )
     try:
-        sinks = _sinks(no_mongo)
-        result = evaluate_run(
-            run_dir,
-            config=config,
-            only_evaluators=evaluator,
-            only_trials=trial,
-            force=force,
-            sinks=sinks,
-        )
+        services = build_services(HostEnvironment.capture(), _mongo(no_mongo))
+        result = evaluate_run(request, services)
     except ConfigError as exc:
         for err in exc.errors:
             typer.echo(err.format(), err=True)
@@ -326,8 +315,8 @@ def sync(run_dir: RunDirArg) -> None:
 
     _require_run_dir(run_dir)
     try:
-        sinks = _sinks(no_mongo=False)
-        trials, scores = sync_run(run_dir, sinks)
+        services = build_services(HostEnvironment.capture(), MongoMode.USE)
+        trials, scores = sync_run(run_dir, services.sinks)
     except InfraError as exc:
         typer.echo(f"infrastructure error: {exc}", err=True)
         _exit(ExitCode.INFRA_ERROR)

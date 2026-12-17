@@ -51,24 +51,23 @@ def make_run(tmp_path: Path) -> Path:
             failed = agent.harness == "goose" and r == 3
             status = TrialStatus.TIMEOUT if failed else TrialStatus.SUCCEEDED
             trials[tid] = status
-            store.write_trial(
-                TrialRecord(
-                    trial_id=tid,
-                    run_id="run1",
-                    experiment="exp",
-                    profile="java-maven",
-                    agent=agent,
-                    repeat=r,
-                    status=status,
-                    harbor_version="0.28.0",
-                    paths=TrialPaths(workspace=Path("w"), trajectory=Path("t"), logs=Path("l")),
-                    message="agent timed out" if failed else None,
-                )
+            trial = TrialRecord(
+                trial_id=tid,
+                run_id="run1",
+                experiment="exp",
+                profile="java-maven",
+                agent=agent,
+                repeat=r,
+                status=status,
+                harbor_version="0.28.0",
+                paths=TrialPaths(workspace=Path("w"), trajectory=Path("t"), logs=Path("l")),
+                message="agent timed out" if failed else None,
             )
+            store.write_trial(trial)
             if failed:
                 continue
             store.write_scores(
-                tid,
+                trial,
                 "build_test",
                 [
                     score(tid, "build_test", "build_ok", value=1.0),
@@ -77,7 +76,7 @@ def make_run(tmp_path: Path) -> Path:
                 ],
             )
             store.write_scores(
-                tid,
+                trial,
                 "sonarqube",
                 [
                     score(tid, "sonarqube", "code_smells", value=float(r)),
@@ -86,7 +85,7 @@ def make_run(tmp_path: Path) -> Path:
             )
             style_b = "layered" if r < 3 else "event_sourcing"
             store.write_scores(
-                tid,
+                trial,
                 "arch_judge",
                 [
                     score(
@@ -112,7 +111,7 @@ def make_run(tmp_path: Path) -> Path:
                 ],
             )
             store.write_scores(
-                tid,
+                trial,
                 "acceptance",
                 [
                     score(
@@ -246,12 +245,20 @@ def test_mongo_sink_and_sync_counts_match_json(tmp_path: Path) -> None:
     assert isinstance(doc["created_at"], str)
 
 
-def test_mongo_sink_requires_run_first() -> None:
-    with pytest.raises(RuntimeError, match="write_run"):
-        MongoSink(FakeDb()).write_scores("t", "e", [])
+def test_mongo_sink_keys_scores_by_the_trial_record(tmp_path: Path) -> None:
+    run_dir = make_run(tmp_path)
+    db = FakeDb()
+    trial = FileStore(run_dir).list_trials()[0]
+    score_ = score(trial.trial_id, "e", "m", value=1.0)
+    MongoSink(db).write_scores(trial, "e", [score_])
+    MongoSink(db).write_scores(trial, "e", [score_])  # replaces, never appends
+    [doc] = db.scores.docs
+    assert (doc["run_id"], doc["experiment"], doc["evaluator"]) == ("run1", "exp", "e")
 
 
-def test_mongo_sink_failure_mid_run_is_logged_not_raised(caplog: pytest.LogCaptureFixture) -> None:
+def test_mongo_sink_failure_mid_run_is_logged_not_raised(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     from pymongo.errors import AutoReconnect
 
     class Broken(FakeCollection):
@@ -272,7 +279,7 @@ def test_mongo_sink_failure_mid_run_is_logged_not_raised(caplog: pytest.LogCaptu
         )
     )
     assert sink.failed
-    sink.write_scores("t", "e", [])  # silently skipped from now on
+    sink.write_scores(FileStore(make_run(tmp_path)).list_trials()[0], "e", [])  # skipped now
     assert "harnesstester sync" in caplog.text
 
 
@@ -291,5 +298,7 @@ def test_open_mongo_sink_unreachable() -> None:
 
     with pytest.raises(InfraError, match="not reachable"):
         open_mongo_sink(
-            {"HARNESSTESTER_MONGODB_URI": "mongodb://db.example:27017"}, client=Client()
+            {"HARNESSTESTER_MONGODB_URI": "mongodb://db.example:27017"},
+            Path("unused.yml"),
+            client=Client(),
         )

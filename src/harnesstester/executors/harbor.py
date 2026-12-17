@@ -28,7 +28,7 @@ from harnesstester.domain.records import TrialPaths, TrialRecord, TrialStatus, u
 from harnesstester.errors import InfraError
 from harnesstester.executors.base import Executor, RunContext
 from harnesstester.executors.harbor_defaults import HARNESS_VERSIONS, SUPPORTED_HARNESSES
-from harnesstester.secrets_env import mask_tree, merged_environ, secret_values
+from harnesstester.secrets_env import mask_tree, secret_values
 
 log = logging.getLogger("harnesstester.executors.harbor")
 
@@ -151,13 +151,13 @@ class HarborExecutor(Executor):
         *,
         harbor_cmd: Sequence[str] | None = None,
         process: HarborProcess = run_subprocess,
-        environ: Mapping[str, str] | None = None,
+        environ: Mapping[str, str],
         versions: Mapping[str, str | None] = HARNESS_VERSIONS,
         trial_timeout_s: float | None = None,
     ) -> None:
         self.harbor_cmd = list(harbor_cmd) if harbor_cmd is not None else default_harbor_cmd()
         self.process = process
-        self.environ = merged_environ(environ)
+        self.environ = dict(environ)
         self.versions = dict(versions)
         self.trial_timeout_s = trial_timeout_s
         self._version: str | None = None

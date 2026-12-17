@@ -66,6 +66,7 @@ name = "Layers (ADR 0001 R9): a layer imports only from layers below it"
 type = "layers"
 layers = [
     "harnesstester.cli",
+    "harnesstester.compose",
     "harnesstester.run",
     "harnesstester.loading | harnesstester.report",
     "harnesstester.evaluators | harnesstester.executors | harnesstester.storage",

@@ -20,7 +20,7 @@ from defusedxml import ElementTree as SafeET
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from harnesstester.config.paths import ExistingPath
-from harnesstester.containers import Mount, copy_workspace
+from harnesstester.containers import ContainerSpec, Mount, copy_workspace
 from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
@@ -128,7 +128,7 @@ class ArchRulesEvaluator(Evaluator):
         rule_files = sorted(rules_dir.glob("*.java")) if rules_dir.is_dir() else []
         if not rule_files:
             return [self._skip(ctx, f"no ArchUnit rule classes in {rules_dir}")]
-        scratch = copy_workspace(ctx.workspace, ctx.scratch_dir())
+        scratch = copy_workspace(ctx.workspace, ctx.scratch_dir)
         try:
             return self._evaluate(ctx, settings, scratch, rule_files)
         finally:
@@ -146,11 +146,13 @@ class ArchRulesEvaluator(Evaluator):
             shutil.copy(f, target / f.name)
         add_archunit_dependency(pom)
         result = ctx.containers.run(
-            s.image,
-            s.cmd or DEFAULT_CMD,
-            mounts=[Mount(str(scratch), WORKDIR), *ctx.cache_mounts()],
-            workdir=WORKDIR,
-            timeout_s=s.timeout_minutes * 60,
+            ContainerSpec(
+                image=s.image,
+                cmd=s.cmd or DEFAULT_CMD,
+                mounts=[Mount(str(scratch), WORKDIR), *ctx.cache_mounts()],
+                workdir=WORKDIR,
+                timeout_s=s.timeout_minutes * 60,
+            )
         )
         ctx.write_artifact("build.log", result.output)
         result.raise_for_docker()

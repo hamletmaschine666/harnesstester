@@ -18,7 +18,7 @@ from typing import Any, Self
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError, model_validator
 
 from harnesstester.config.paths import ExistingPath
-from harnesstester.containers import Mount
+from harnesstester.containers import ContainerSpec, Mount
 from harnesstester.domain.records import Score
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
@@ -99,10 +99,12 @@ class CommandEvaluator(Evaluator):
             script = f"{SCRIPT_DIR}/{s.script.name}"
             mounts.append(Mount(str(s.script.resolve()), script, read_only=True))
         result = ctx.containers.run(
-            s.image,
-            self._argv(s, script, WORKSPACE),
-            mounts=mounts,
-            timeout_s=s.timeout_minutes * 60,
+            ContainerSpec(
+                image=s.image,
+                cmd=self._argv(s, script, WORKSPACE),
+                mounts=mounts,
+                timeout_s=s.timeout_minutes * 60,
+            )
         )
         result.raise_for_docker()
         if result.timed_out:
@@ -122,7 +124,7 @@ class CommandEvaluator(Evaluator):
                 text=True,
                 timeout=s.timeout_minutes * 60,
                 check=False,
-                cwd=ctx.artifacts_dir,
+                cwd=ctx.ensure_artifacts_dir(),
             )
         except subprocess.TimeoutExpired as exc:
             raise TimeoutError(f"command exceeded {s.timeout_minutes} minutes") from exc

@@ -20,8 +20,8 @@ class FileStore:
     def write_trial(self, record: TrialRecord) -> None:
         write_model(record, layout.trial_dir(self.run_dir, record.trial_id) / layout.TRIAL_RECORD)
 
-    def write_scores(self, trial_id: str, evaluator: str, scores: Sequence[Score]) -> None:
-        write_models(scores, layout.scores_file(self.run_dir, trial_id, evaluator))
+    def write_scores(self, trial: TrialRecord, evaluator: str, scores: Sequence[Score]) -> None:
+        write_models(scores, layout.scores_file(self.run_dir, trial.trial_id, evaluator))
 
     def write_run(self, record: RunRecord) -> None:
         write_model(record, self.run_dir / layout.RUN_RECORD)

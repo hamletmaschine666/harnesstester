@@ -6,7 +6,6 @@ environment wins. Values are only ever handed to child processes, never written 
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -36,17 +35,14 @@ def load_dotenv(path: Path) -> dict[str, str]:
     return out
 
 
-def default_env_file() -> Path:
-    return Path(os.environ.get(ENV_FILE_VAR, ".env"))
+def env_file_path(environ: Mapping[str, str], cwd: Path) -> Path:
+    """``$HARNESSTESTER_ENV_FILE``, else ``.env`` in the current folder."""
+    return cwd / environ.get(ENV_FILE_VAR, ".env")
 
 
-def merged_environ(
-    environ: Mapping[str, str] | None = None, env_file: Path | None = None
-) -> dict[str, str]:
+def merged_environ(environ: Mapping[str, str], env_file: Path) -> dict[str, str]:
     """``.env`` values overlaid by the real environment."""
-    base = load_dotenv(env_file or default_env_file())
-    base.update(environ if environ is not None else os.environ)
-    return base
+    return {**load_dotenv(env_file), **environ}
 
 
 def secret_values(names: Iterable[str], environ: Mapping[str, str]) -> set[str]:

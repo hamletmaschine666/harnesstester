@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from harnesstester.containers import ContainerResult, Mount
+from harnesstester.containers import ContainerResult, ContainerSpec, Mount
 
 
 @dataclass
@@ -30,20 +31,17 @@ class FakeRunner:
     calls: list[Call] = field(default_factory=list)
     builds: list[tuple[Path, str, str]] = field(default_factory=list)
 
-    def run(
-        self,
-        image: str,
-        cmd: Sequence[str],
-        *,
-        mounts: Sequence[Mount] = (),
-        workdir: str | None = None,
-        env: Mapping[str, str] | None = None,
-        timeout_s: float | None = None,
-        network: str | None = None,
-    ) -> ContainerResult:
-        call = Call(image, list(cmd), list(mounts), workdir, dict(env or {}), network)
+    def run(self, spec: ContainerSpec) -> ContainerResult:
+        call = Call(
+            spec.image,
+            list(spec.cmd),
+            list(spec.mounts),
+            spec.workdir,
+            dict(spec.env),
+            spec.network,
+        )
         self.calls.append(call)
-        host = next((Path(m.source) for m in mounts if m.target == workdir), None)
+        host = next((Path(m.source) for m in spec.mounts if m.target == spec.workdir), None)
         return self.script(call, host)
 
     def build(self, context: Path, dockerfile: str, tag: str) -> ContainerResult:
@@ -52,6 +50,27 @@ class FakeRunner:
 
     def image_exists(self, tag: str) -> bool:
         return any(b[2] == tag for b in self.builds)
+
+
+class Unused:
+    """A service a test does not expect to be used: any call fails the test."""
+
+    def __init__(self, what: str) -> None:
+        self.what = what
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"unexpected use of the {self.what}: {name}")
+
+
+def fake_services(runner: object = None, judge_client: object = None, sonar: object = None) -> Any:
+    """``EvaluatorServices`` from fakes; services left out fail the test when used."""
+    from harnesstester.evaluators.base import EvaluatorServices
+
+    return EvaluatorServices(
+        containers=runner if runner is not None else FakeRunner(),  # type: ignore[arg-type]
+        judge=judge_client if judge_client is not None else Unused("judge client"),  # type: ignore[arg-type]
+        sonar=sonar if sonar is not None else Unused("SonarQube server"),  # type: ignore[arg-type]
+    )
 
 
 def make_ctx(
@@ -99,8 +118,6 @@ def make_ctx(
         task_dir=task_dir or tmp_path / "task",
         profile=load_profile(REPO_ROOT / "profiles", profile),
         evaluator_name=evaluator,
-        runner=runner,
-        judge_client=judge_client,
+        services=fake_services(runner, judge_client, sonar),
         experiment="exp",
-        sonar=sonar,
     )

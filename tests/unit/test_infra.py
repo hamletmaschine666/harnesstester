@@ -10,7 +10,12 @@ import pytest
 
 from harnesstester.errors import InfraError
 from harnesstester.infra.http import HttpResponse
-from harnesstester.infra.services import ensure_service, find_compose_file, tcp_is_open
+from harnesstester.infra.services import (
+    ServiceSpec,
+    ensure_service,
+    find_compose_file,
+    tcp_is_open,
+)
 from harnesstester.infra.sonar import SonarServer
 from tests.conftest import REPO_ROOT
 
@@ -61,7 +66,17 @@ def _json(status: int, body: Any) -> HttpResponse:
 
 
 def server(tmp_path: Path, http: FakeSonarHttp, **env: str) -> SonarServer:
-    return SonarServer({"HARNESSTESTER_STATE_DIR": str(tmp_path), **env}, http=http, url=URL)
+    return SonarServer(
+        {"HARNESSTESTER_SONAR_URL": URL, **env},
+        state_file=tmp_path / "sonar.env",
+        compose_file=tmp_path / "docker-compose.yml",
+        http=http,
+    )
+
+
+def sonar_at(url: str) -> SonarServer:
+    environ = {"HARNESSTESTER_SONAR_URL": url}
+    return SonarServer(environ, state_file=Path("s"), compose_file=Path("c"), http=FakeSonarHttp())
 
 
 def test_sonar_token_from_environment_wins(tmp_path: Path) -> None:
@@ -101,10 +116,10 @@ def test_token_errors(tmp_path: Path) -> None:
 
 
 def test_scanner_endpoint() -> None:
-    local = SonarServer({}, http=FakeSonarHttp(), url=URL)
+    local = sonar_at(URL)
     assert local.scanner_endpoint(None) == ("harnesstester_default", "http://sonarqube:9000")
     assert local.scanner_endpoint("host") == ("host", URL)
-    remote = SonarServer({}, http=FakeSonarHttp(), url="https://sonar.example.com")
+    remote = sonar_at("https://sonar.example.com")
     assert remote.scanner_endpoint(None) == (None, "https://sonar.example.com")
 
 
@@ -123,7 +138,7 @@ def test_ensure_service_already_up() -> None:
     def run(*a: Any, **k: Any) -> Any:
         raise AssertionError("must not start anything")
 
-    ensure_service("x", lambda: True, run=run)
+    ensure_service(ServiceSpec("x", Path("unused.yml")), lambda: True, run=run)
 
 
 def test_ensure_service_starts_and_waits(tmp_path: Path) -> None:
@@ -136,9 +151,8 @@ def test_ensure_service_starts_and_waits(tmp_path: Path) -> None:
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     ensure_service(
-        "sonarqube",
+        ServiceSpec("sonarqube", compose),
         lambda: next(checks),
-        compose_file=compose,
         run=run,
         sleep=clock.sleep,
         clock=clock,
@@ -154,7 +168,7 @@ def test_ensure_service_failures(tmp_path: Path) -> None:
         return subprocess.CompletedProcess(cmd, 1, "", "no such service")
 
     with pytest.raises(InfraError, match="no such service"):
-        ensure_service("x", lambda: False, compose_file=compose, run=failing)
+        ensure_service(ServiceSpec("x", compose), lambda: False, run=failing)
 
     def ok(cmd: list[str], **k: Any) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -162,23 +176,22 @@ def test_ensure_service_failures(tmp_path: Path) -> None:
     clock = Clock()
     with pytest.raises(InfraError, match="did not become healthy"):
         ensure_service(
-            "x",
+            ServiceSpec("x", compose, timeout_s=30),
             lambda: False,
-            compose_file=compose,
             run=ok,
             sleep=clock.sleep,
             clock=clock,
-            timeout_s=30,
         )
     with pytest.raises(InfraError, match="does not exist"):
-        ensure_service("x", lambda: False, compose_file=tmp_path / "missing.yml")
+        ensure_service(ServiceSpec("x", tmp_path / "missing.yml"), lambda: False)
 
 
 def test_find_compose_file(tmp_path: Path) -> None:
     assert (
         find_compose_file({}, start=REPO_ROOT / "src") == REPO_ROOT / "infra" / "docker-compose.yml"
     )
-    assert find_compose_file({"HARNESSTESTER_COMPOSE_FILE": "/x.yml"}) == Path("/x.yml")
+    environ = {"HARNESSTESTER_COMPOSE_FILE": "/x.yml"}
+    assert find_compose_file(environ, start=REPO_ROOT) == Path("/x.yml")
 
 
 def test_tcp_closed_port() -> None:

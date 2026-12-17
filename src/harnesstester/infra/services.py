@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import socket
 import subprocess
 import time
 import urllib.parse
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from harnesstester.errors import InfraError
@@ -24,11 +24,12 @@ DEFAULT_MONGO_URI = "mongodb://localhost:27017"
 Check = Callable[[], bool]
 
 
-def find_compose_file(environ: Mapping[str, str] | None = None, start: Path | None = None) -> Path:
-    env = os.environ if environ is None else environ
-    if env.get(COMPOSE_FILE_VAR):
-        return Path(env[COMPOSE_FILE_VAR])
-    here = (start or Path.cwd()).resolve()
+def find_compose_file(environ: Mapping[str, str], start: Path) -> Path:
+    """``$HARNESSTESTER_COMPOSE_FILE``, else ``infra/docker-compose.yml`` above ``start``,
+    else the one in this source checkout."""
+    if environ.get(COMPOSE_FILE_VAR):
+        return Path(environ[COMPOSE_FILE_VAR])
+    here = start.resolve()
     for folder in (here, *here.parents):
         candidate = folder / "infra" / "docker-compose.yml"
         if candidate.is_file():
@@ -37,14 +38,12 @@ def find_compose_file(environ: Mapping[str, str] | None = None, start: Path | No
     return Path(__file__).resolve().parents[3] / "infra" / "docker-compose.yml"
 
 
-def sonar_url(environ: Mapping[str, str] | None = None) -> str:
-    env = os.environ if environ is None else environ
-    return env.get(SONAR_URL_VAR, DEFAULT_SONAR_URL).rstrip("/")
+def sonar_url(environ: Mapping[str, str]) -> str:
+    return environ.get(SONAR_URL_VAR, DEFAULT_SONAR_URL).rstrip("/")
 
 
-def mongo_uri(environ: Mapping[str, str] | None = None) -> str:
-    env = os.environ if environ is None else environ
-    return env.get(MONGO_URI_VAR, DEFAULT_MONGO_URI)
+def mongo_uri(environ: Mapping[str, str]) -> str:
+    return environ.get(MONGO_URI_VAR, DEFAULT_MONGO_URI)
 
 
 def sonar_is_up(url: str, http: Http | None = None) -> bool:
@@ -69,12 +68,19 @@ def tcp_is_open(uri: str, default_port: int = 27017) -> bool:
         return False
 
 
+@dataclass(frozen=True)
+class ServiceSpec:
+    """A Compose service to start on demand."""
+
+    name: str
+    compose_file: Path
+    timeout_s: float = 300
+
+
 def ensure_service(
-    name: str,
+    spec: ServiceSpec,
     check: Check,
     *,
-    compose_file: Path | None = None,
-    timeout_s: float = 300,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
@@ -85,7 +91,7 @@ def ensure_service(
     """
     if check():
         return
-    compose = compose_file or find_compose_file()
+    name, compose, timeout_s = spec.name, spec.compose_file, spec.timeout_s
     if not compose.is_file():
         raise InfraError(f"{name} is not reachable and {compose} does not exist")
     cmd = ["docker", "compose", "-f", str(compose), "up", "-d", name]

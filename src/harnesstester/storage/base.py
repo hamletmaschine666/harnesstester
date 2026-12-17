@@ -15,7 +15,8 @@ from harnesstester.domain.records import RunRecord, Score, TrialRecord
 class ResultSink(Protocol):
     def write_trial(self, record: TrialRecord) -> None: ...
 
-    def write_scores(self, trial_id: str, evaluator: str, scores: Sequence[Score]) -> None: ...
+    def write_scores(self, trial: TrialRecord, evaluator: str, scores: Sequence[Score]) -> None:
+        """Replace ``evaluator``'s scores for ``trial`` (idempotent)."""
 
     def write_run(self, record: RunRecord) -> None: ...
 

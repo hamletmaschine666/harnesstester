@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -18,23 +17,22 @@ PROFILES_DIR_NAME = "profiles"
 PROFILE_SUFFIX = ".yaml"
 
 
-def find_profiles_dir(config_path: Path | None = None, override: Path | None = None) -> Path:
+def find_profiles_dir(
+    config_path: Path, override: Path | None = None, fallback: Path | None = None
+) -> Path:
     """Locate the profiles directory.
 
-    Order: explicit ``override`` > ``$HARNESSTESTER_PROFILES_DIR`` > the first ``profiles/``
-    directory found walking up from the config file's directory > ``./profiles``.
+    Order: explicit ``override`` (``--profiles-dir`` or ``$HARNESSTESTER_PROFILES_DIR``, chosen
+    by the CLI) > the first ``profiles/`` directory walking up from the config file's directory >
+    ``fallback/profiles`` (the CLI passes the current folder) > ``profiles/`` next to the config.
     """
     if override is not None:
         return override.resolve()
-    env = os.environ.get(PROFILES_DIR_ENV)
-    if env:
-        return Path(env).resolve()
-    if config_path is not None:
-        for parent in config_path.resolve().parents:
-            candidate = parent / PROFILES_DIR_NAME
-            if candidate.is_dir():
-                return candidate
-    return (Path.cwd() / PROFILES_DIR_NAME).resolve()
+    for parent in config_path.resolve().parents:
+        candidate = parent / PROFILES_DIR_NAME
+        if candidate.is_dir():
+            return candidate
+    return ((fallback or config_path.resolve().parent) / PROFILES_DIR_NAME).resolve()
 
 
 def list_profiles(profiles_dir: Path) -> list[str]:

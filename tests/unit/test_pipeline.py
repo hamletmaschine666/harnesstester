@@ -13,14 +13,19 @@ from harnesstester.config.yaml_io import load_yaml
 from harnesstester.domain import layout
 from harnesstester.domain.records import RunRecord, Score, ScoreStatus, TrialRecord, TrialStatus
 from harnesstester.errors import ExitCode
-from harnesstester.evaluators.base import Evaluator, TrialContext
+from harnesstester.evaluators.base import Evaluator, EvaluatorServices, TrialContext
 from harnesstester.evaluators.registry import register, unregister
 from harnesstester.executors.fake import FakeExecutor
 from harnesstester.loading.experiment import LoadedExperiment, load_experiment
-from harnesstester.run.pipeline import RunResult, evaluate_trials, run_experiment
+from harnesstester.run.pipeline import RunResult, evaluate_run, run_evaluation, run_experiment
+from harnesstester.run.plan import plan_evaluation
+from harnesstester.run.services import EvaluationRequest, RunRequest, Services
 from harnesstester.storage.files import FileStore
 from harnesstester.storage.jsonio import read_model, read_models
 from tests.conftest import FIXTURES
+from tests.unit.fakes import fake_services
+
+SERVICES = Services(fake_services())
 
 MakeConfig = Callable[..., Path]
 FAKE = [{"type": "fake"}]
@@ -31,9 +36,8 @@ def _run(
 ) -> tuple[LoadedExperiment, RunResult]:
     overrides.setdefault("evaluators", FAKE)
     loaded = load_experiment(make_config(**overrides), harnesses=None)
-    return loaded, run_experiment(
-        loaded, executor or FakeExecutor(), now=datetime(2026, 12, 3, 14, 5, tzinfo=UTC)
-    )
+    request = RunRequest(now=datetime(2026, 12, 3, 14, 5, tzinfo=UTC))
+    return loaded, run_experiment(loaded, request, executor or FakeExecutor(), SERVICES)
 
 
 def test_ac_m0_5_layout_and_records_validate(make_config: MakeConfig, workdir: Path) -> None:
@@ -108,13 +112,15 @@ def test_failed_trial_recorded_and_skipped_by_evaluators(make_config: MakeConfig
 
 def test_no_eval_writes_no_scores(make_config: MakeConfig) -> None:
     loaded = load_experiment(make_config(evaluators=FAKE), harnesses=None)
-    result = run_experiment(loaded, FakeExecutor(), evaluate=False)
+    result = run_experiment(loaded, RunRequest(evaluate=False), FakeExecutor(), SERVICES)
     assert all(FileStore(result.run_dir).read_scores(t.trial_id) == {} for t in result.trials)
 
 
 def test_only_runs_one_agent(make_config: MakeConfig) -> None:
     loaded = load_experiment(make_config(evaluators=FAKE), harnesses=None)
-    result = run_experiment(loaded, FakeExecutor(), only="goose__openai-model-b")
+    result = run_experiment(
+        loaded, RunRequest(only="goose__openai-model-b"), FakeExecutor(), SERVICES
+    )
     assert len(result.trials) == 3
 
 
@@ -144,11 +150,19 @@ def test_sample_dir_is_copied(make_config: MakeConfig) -> None:
 
 
 def test_evaluate_trials_skips_existing_unless_forced(make_config: MakeConfig) -> None:
+    _, result = _run(make_config, repeats=1)
+    out = evaluate_run(EvaluationRequest(result.run_dir), SERVICES)
+    assert out.summary.skipped_existing == 2 and out.summary.scores_written == 0
+    out = evaluate_run(EvaluationRequest(result.run_dir, force=True), SERVICES)
+    assert out.summary.scores_written == 4
+
+
+def test_run_evaluation_writes_planned_jobs_to_every_sink(make_config: MakeConfig) -> None:
     loaded, result = _run(make_config, repeats=1)
-    summary = evaluate_trials(loaded, result.run_dir, result.trials, force=False)
-    assert summary.skipped_existing == 2 and summary.scores_written == 0
-    summary = evaluate_trials(loaded, result.run_dir, result.trials, force=True)
-    assert summary.scores_written == 4
+    plan = plan_evaluation(result.trials, loaded.config.evaluators)
+    sink = FileStore(result.run_dir)
+    summary = run_evaluation(loaded, result.run_dir, plan, Services(fake_services(), [sink]))
+    assert (summary.scores_written, summary.errors, summary.skipped_existing) == (4, 0, 0)
 
 
 def test_evaluator_preflight_fails_before_agents_run(make_config: MakeConfig) -> None:
@@ -159,7 +173,7 @@ def test_evaluator_preflight_fails_before_agents_run(make_config: MakeConfig) ->
         type = "needs_service_test"
         version = "0"
 
-        def preflight(self, settings: BaseModel) -> None:
+        def preflight(self, settings: BaseModel, services: EvaluatorServices) -> None:
             raise InfraError("service down")
 
         def evaluate(self, ctx: TrialContext, settings: BaseModel) -> list[Score]:
@@ -171,27 +185,26 @@ def test_evaluator_preflight_fails_before_agents_run(make_config: MakeConfig) ->
         )
         executor = FakeExecutor()
         with pytest.raises(InfraError, match="service down"):
-            run_experiment(loaded, executor)
+            run_experiment(loaded, RunRequest(), executor, SERVICES)
         assert not (loaded.config.results_dir / loaded.config.name).exists()
-        run_experiment(loaded, executor, evaluate=False)  # --no-eval skips the check
+        run_experiment(loaded, RunRequest(evaluate=False), executor, SERVICES)  # --no-eval
     finally:
         unregister("needs_service_test")
 
 
 def test_evaluate_run_with_newer_config(make_config: MakeConfig) -> None:
-    from harnesstester.run.pipeline import evaluate_run
-
     loaded = load_experiment(make_config(evaluators=FAKE), harnesses=None)
-    result = run_experiment(loaded, FakeExecutor())
+    result = run_experiment(loaded, RunRequest(), FakeExecutor(), SERVICES)
     newer = make_config(
         filename="newer.yaml", evaluators=[*FAKE, {"type": "fake", "name": "second"}]
     )
     now = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
-    out = evaluate_run(result.run_dir, config=newer, only_evaluators=["second"], now=now)
+    request = EvaluationRequest(result.run_dir, config=newer, only_evaluators=["second"], now=now)
+    out = evaluate_run(request, SERVICES)
     assert out.summary.scores_written == 12  # 6 trials x 2 fake scores, only the new evaluator
     assert out.summary.skipped_existing == 0
     assert (result.run_dir / "experiment.resolved.eval-20261211T090000Z.yaml").is_file()
     for trial in FileStore(result.run_dir).list_trials():
         assert FileStore(result.run_dir).has_scores(trial.trial_id, "second")
     with pytest.raises(ValueError, match="unknown evaluator"):
-        evaluate_run(result.run_dir, only_evaluators=["second"])  # not in the run's own config
+        evaluate_run(EvaluationRequest(result.run_dir, only_evaluators=["second"]), SERVICES)

@@ -10,7 +10,6 @@ Token resolution (M1 plan §10 Q10), first hit wins:
 
 from __future__ import annotations
 
-import os
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -23,6 +22,7 @@ from harnesstester.infra.http import Http, UrllibHttp
 from harnesstester.infra.services import (
     COMPOSE_NETWORK,
     DEFAULT_SONAR_URL,
+    ServiceSpec,
     ensure_service,
     sonar_is_up,
     sonar_url,
@@ -34,11 +34,10 @@ DEFAULT_ADMIN_PASSWORD = "admin"
 CE_DONE = {"SUCCESS", "FAILED", "CANCELED"}
 
 
-def state_dir(environ: Mapping[str, str] | None = None) -> Path:
-    env = os.environ if environ is None else environ
-    if env.get(STATE_DIR_VAR):
-        return Path(env[STATE_DIR_VAR])
-    base = env.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+def state_dir(environ: Mapping[str, str], home: Path) -> Path:
+    if environ.get(STATE_DIR_VAR):
+        return Path(environ[STATE_DIR_VAR])
+    base = environ.get("XDG_STATE_HOME") or str(home / ".local" / "state")
     return Path(base) / "harnesstester"
 
 
@@ -54,17 +53,22 @@ def _read_env_file(path: Path) -> dict[str, str]:
 
 
 class SonarServer:
+    """Token resolution caches its result (``_token``): adapter state that only saves calls."""
+
     def __init__(
         self,
         environ: Mapping[str, str],
         *,
+        state_file: Path,
+        compose_file: Path,
         http: Http | None = None,
-        url: str | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.environ = environ
+        self.state_file = state_file
+        self.compose_file = compose_file
         self.http = http or UrllibHttp()
-        self.url = (url or sonar_url(environ)).rstrip("/")
+        self.url = sonar_url(environ)
         self.sleep = sleep
         self._token: str | None = None
 
@@ -74,7 +78,8 @@ class SonarServer:
             if not sonar_is_up(self.url, self.http):
                 raise InfraError(f"SonarQube at {self.url} is not up")
             return
-        ensure_service("sonarqube", lambda: sonar_is_up(self.url, self.http), timeout_s=600)
+        spec = ServiceSpec("sonarqube", self.compose_file, timeout_s=600)
+        ensure_service(spec, lambda: sonar_is_up(self.url, self.http))
 
     def scanner_endpoint(self, container_network: str | None) -> tuple[str | None, str]:
         """(docker network, server URL) as seen from a scanner container."""
@@ -83,10 +88,6 @@ class SonarServer:
         return COMPOSE_NETWORK, "http://sonarqube:9000"
 
     # --- token ---------------------------------------------------------------------------
-    @property
-    def state_file(self) -> Path:
-        return state_dir(self.environ) / "sonar.env"
-
     def token(self) -> str:
         if self._token is None:
             self._token = self._resolve_token()

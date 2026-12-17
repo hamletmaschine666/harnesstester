@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
-from harnesstester.containers import Mount, copy_workspace
+from harnesstester.containers import ContainerSpec, Mount, copy_workspace
 from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
@@ -65,7 +65,7 @@ class BuildTestEvaluator(Evaluator):
 
     def evaluate(self, ctx: TrialContext, settings: BaseModel) -> list[Score]:
         assert isinstance(settings, BuildTestSettings)
-        scratch = copy_workspace(ctx.workspace, ctx.scratch_dir())
+        scratch = copy_workspace(ctx.workspace, ctx.scratch_dir)
         try:
             return self._evaluate(ctx, settings, scratch)
         finally:
@@ -73,11 +73,13 @@ class BuildTestEvaluator(Evaluator):
 
     def _evaluate(self, ctx: TrialContext, s: BuildTestSettings, scratch: Path) -> list[Score]:
         result = ctx.containers.run(
-            s.image,
-            s.command,
-            mounts=[Mount(str(scratch), WORKDIR), *ctx.cache_mounts()],
-            workdir=WORKDIR,
-            timeout_s=s.timeout_minutes * 60,
+            ContainerSpec(
+                image=s.image,
+                cmd=s.command,
+                mounts=[Mount(str(scratch), WORKDIR), *ctx.cache_mounts()],
+                workdir=WORKDIR,
+                timeout_s=s.timeout_minutes * 60,
+            )
         )
         ctx.write_artifact("build.log", result.output)
         result.raise_for_docker()
@@ -145,6 +147,6 @@ class BuildTestEvaluator(Evaluator):
 
     def _keep(self, ctx: TrialContext, scratch: Path, files: list[Path], sub: str) -> None:
         for path in files:
-            dest = ctx.artifacts_dir / sub / path.relative_to(scratch)
+            dest = ctx.ensure_artifacts_dir() / sub / path.relative_to(scratch)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, dest)

@@ -114,3 +114,38 @@ def test_coverage_without_branch_data_skips_branch_metric(tmp_path: Path) -> Non
     assert scores["line_coverage"].value == 1.0
     assert scores["branch_coverage"].status is ScoreStatus.SKIPPED
     assert scores["branch_coverage"].value is None
+
+
+def test_docker_run_args_keep_env_values_out_of_argv() -> None:
+    from harnesstester.containers import ContainerOptions, ContainerSpec, Mount, docker_run_args
+
+    options = ContainerOptions.from_environ(
+        {
+            "HARNESSTESTER_DOCKER_NETWORK": "host",
+            "HARNESSTESTER_CONTAINER_ENV": "HTTPS_PROXY, MISSING",
+            "HTTPS_PROXY": "http://proxy:3128",
+            "HARNESSTESTER_CONTAINER_MOUNTS": "/ca.pem:/etc/ca.pem:ro,bogus",
+        },
+        host_user="1000:1000",
+    )
+    spec = ContainerSpec(
+        image="img",
+        cmd=["mvn", "test"],
+        mounts=[Mount("/scratch", "/work")],
+        workdir="/work",
+        env={"SONAR_TOKEN": "secret-value"},
+    )
+    args, env = docker_run_args("docker", spec, options)
+    assert env == {"HTTPS_PROXY": "http://proxy:3128", "SONAR_TOKEN": "secret-value"}
+    assert "secret-value" not in " ".join(args)
+    assert args[:6] == ["docker", "run", "--rm", "--init", "--network", "host"]
+    assert args[6:8] == ["-v", "/ca.pem:/etc/ca.pem:ro"]
+    assert args[-3:] == ["sh", "mvn", "test"]  # chown wrapper for the non-root host user
+    assert "chown -R 1000:1000 /work" in args[-4]
+
+
+def test_no_chown_wrapper_as_root() -> None:
+    from harnesstester.containers import Mount, with_chown
+
+    assert with_chown(["ls"], "/work", [Mount("/s", "/work")], None) == ["ls"]
+    assert with_chown(["ls"], "/work", [Mount("/s", "/work", read_only=True)], "1:1") == ["ls"]

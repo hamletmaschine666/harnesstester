@@ -115,7 +115,7 @@ class ArchJudgeEvaluator(Evaluator):
 
     def evaluate(self, ctx: TrialContext, settings: BaseModel) -> list[Score]:
         assert isinstance(settings, ArchJudgeSettings)
-        client: JudgeClient = ctx.judge_client or _real_client()
+        client = ctx.services.judge
         template = settings.rubric.read_text(encoding="utf-8")
         schema = verdict_schema(settings.taxonomy, settings.decisions)
         inputs = PromptInputs(
@@ -241,9 +241,3 @@ class ArchJudgeEvaluator(Evaluator):
 def _short(exc: Exception, limit: int = 300) -> str:
     text = str(exc).replace("\n", " ")
     return text if len(text) <= limit else text[:limit] + "..."
-
-
-def _real_client() -> JudgeClient:
-    from harnesstester.judges.client import LiteLLMJudgeClient
-
-    return LiteLLMJudgeClient()

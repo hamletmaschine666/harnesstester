@@ -59,8 +59,24 @@ def test_find_profiles_dir_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     cfg_dir.mkdir(parents=True)
     cfg = cfg_dir / "x.yaml"
     assert find_profiles_dir(cfg) == tmp_path / "profiles"
-    env_dir = tmp_path / "envprofiles"
-    monkeypatch.setenv("HARNESSTESTER_PROFILES_DIR", str(env_dir))
-    assert find_profiles_dir(cfg) == env_dir
     override = tmp_path / "override"
     assert find_profiles_dir(cfg, override) == override
+    (tmp_path / "profiles").rmdir()
+    assert find_profiles_dir(cfg, fallback=tmp_path / "cwd") == tmp_path / "cwd" / "profiles"
+    assert find_profiles_dir(cfg) == cfg_dir / "profiles"
+
+
+def test_profiles_dir_option_then_environment(tmp_path: Path) -> None:
+    from harnesstester.compose import HostEnvironment, profiles_dir
+
+    cfg = tmp_path / "x.yaml"
+    env_dir = tmp_path / "envprofiles"
+    host = HostEnvironment(
+        process={"HARNESSTESTER_PROFILES_DIR": str(env_dir)},
+        merged={},
+        cwd=tmp_path,
+        home=tmp_path,
+        host_user=None,
+    )
+    assert profiles_dir(host, cfg, None) == env_dir
+    assert profiles_dir(host, cfg, tmp_path / "opt") == tmp_path / "opt"

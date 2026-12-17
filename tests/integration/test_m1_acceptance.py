@@ -48,7 +48,7 @@ def _require_sonar_credentials() -> None:
     if not (
         os.environ.get("SONAR_TOKEN")
         or os.environ.get("SONAR_ADMIN_PASSWORD")
-        or (state_dir() / "sonar.env").is_file()
+        or (state_dir(os.environ, Path.home()) / "sonar.env").is_file()
     ):
         pytest.skip("set SONAR_TOKEN or SONAR_ADMIN_PASSWORD for the SonarQube checks")
 
@@ -95,7 +95,7 @@ def _mongo_counts(run_dir: Path) -> tuple[int, int]:
     from harnesstester.infra.services import mongo_uri
 
     run_id = FileStore(run_dir).read_run().run_id
-    db = pymongo.MongoClient(mongo_uri(), serverSelectionTimeoutMS=5000)["harnesstester"]
+    db = pymongo.MongoClient(mongo_uri(os.environ), serverSelectionTimeoutMS=5000)["harnesstester"]
     return db.trials.count_documents({"run_id": run_id}), db.scores.count_documents(
         {"run_id": run_id}
     )

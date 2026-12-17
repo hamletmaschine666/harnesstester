@@ -46,17 +46,15 @@ def approx_tokens(text: str) -> int:
 class LiteLLMJudgeClient:
     """Calls a judge through LiteLLM with structured output and temperature 0."""
 
-    def __init__(self, environ: Mapping[str, str] | None = None, timeout_s: float = 600) -> None:
-        if environ is None:
-            from harnesstester.secrets_env import merged_environ
-
-            environ = merged_environ()
+    def __init__(self, environ: Mapping[str, str], timeout_s: float = 600) -> None:
+        """``environ`` holds the provider API keys (the process environment plus ``.env``)."""
         self.environ = environ
         self.timeout_s = timeout_s
 
     @staticmethod
     def _litellm() -> Any:
-        os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")  # no network at import
+        # LiteLLM reads this process-wide switch at import: no network access at import time
+        os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
         import litellm
 
         litellm.telemetry = False
@@ -134,10 +132,9 @@ class FakeJudgeClient:
 JUDGE_REPLY_VAR = "HARNESSTESTER_JUDGE_REPLY"
 
 
-def scripted_judge_from_env(environ: Mapping[str, str] | None = None) -> FakeJudgeClient | None:
+def scripted_judge_from_env(environ: Mapping[str, str]) -> FakeJudgeClient | None:
     """Key-free runs: ``HARNESSTESTER_JUDGE_REPLY=<file>`` makes every judge return that file."""
-    env = os.environ if environ is None else environ
-    path = env.get(JUDGE_REPLY_VAR)
+    path = environ.get(JUDGE_REPLY_VAR)
     if not path:
         return None
     from pathlib import Path

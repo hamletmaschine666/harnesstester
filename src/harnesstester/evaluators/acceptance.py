@@ -18,7 +18,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
-from harnesstester.containers import ContainerRunner, DockerRunner, Mount, copy_workspace
+from harnesstester.containers import ContainerRunner, ContainerSpec, Mount, copy_workspace
 from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
@@ -69,7 +69,7 @@ class AcceptanceEvaluator(Evaluator):
                 )
             ]
         spec = load_run_toml(ctx.task_dir)
-        scratch = copy_workspace(ctx.workspace, ctx.scratch_dir())
+        scratch = copy_workspace(ctx.workspace, ctx.scratch_dir)
         try:
             return self._evaluate(ctx, settings, spec, acceptance, scratch)
         finally:
@@ -87,11 +87,13 @@ class AcceptanceEvaluator(Evaluator):
         timeout = s.timeout_minutes * 60
         work = Mount(str(scratch), WORKDIR)
         build = runner.run(
-            s.build_image,
-            s.build_cmd,
-            mounts=[work, *ctx.cache_mounts()],
-            workdir=WORKDIR,
-            timeout_s=timeout,
+            ContainerSpec(
+                image=s.build_image,
+                cmd=s.build_cmd,
+                mounts=[work, *ctx.cache_mounts()],
+                workdir=WORKDIR,
+                timeout_s=timeout,
+            )
         )
         ctx.write_artifact("build.log", build.output)
         build.raise_for_docker()
@@ -100,12 +102,14 @@ class AcceptanceEvaluator(Evaluator):
 
         image = spec.image or self._acceptance_image(runner, acceptance, spec, ctx)
         result = runner.run(
-            image,
-            spec.command,
-            mounts=[work, Mount(str(acceptance.resolve()), ACCEPTANCE_MOUNT, read_only=True)],
-            workdir=WORKDIR,
-            env={"APP_CMD": shlex.join(s.run_cmd)},
-            timeout_s=timeout,
+            ContainerSpec(
+                image=image,
+                cmd=spec.command,
+                mounts=[work, Mount(str(acceptance.resolve()), ACCEPTANCE_MOUNT, read_only=True)],
+                workdir=WORKDIR,
+                env={"APP_CMD": shlex.join(s.run_cmd)},
+                timeout_s=timeout,
+            )
         )
         ctx.write_artifact("acceptance.log", result.output)
         result.raise_for_docker()
@@ -115,7 +119,7 @@ class AcceptanceEvaluator(Evaluator):
         out = scratch / spec.result_file
         if not out.is_file():
             return self._errors(ctx, f"result file {spec.result_file} was not written")
-        shutil.copy2(out, ctx.artifacts_dir / out.name)
+        shutil.copy2(out, ctx.ensure_artifacts_dir() / out.name)
         passed, total = self._read_result(out, spec)
         if total == 0:
             return self._errors(ctx, "acceptance suite reported 0 tests")
@@ -142,7 +146,7 @@ class AcceptanceEvaluator(Evaluator):
     ) -> str:
         assert spec.dockerfile is not None
         tag = f"harnesstester-acceptance-{ctx.task_dir.name}:{_digest(acceptance)}"
-        exists = isinstance(runner, DockerRunner) and runner.image_exists(tag)
+        exists = runner.image_exists(tag)
         if not exists:
             built = runner.build(acceptance, spec.dockerfile, tag)
             ctx.write_artifact("image-build.log", built.output)
