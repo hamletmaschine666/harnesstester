@@ -8,12 +8,12 @@ never averaged together, except for the combined style distribution.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from statistics import fmean
 
 from harnesstester.config.slugs import model_slug
 from harnesstester.domain.records import RunRecord, Score, ScoreStatus, TrialRecord
-from harnesstester.storage.files import FileStore
 
 STYLE = "architecture_style"
 
@@ -24,8 +24,9 @@ class MetricKey:
     metric: str
     judge: str | None = None
 
-    def display(self, ambiguous: bool = False) -> str:
-        name = f"{self.evaluator}.{self.metric}" if ambiguous else self.metric
+    def display(self, ambiguous: Collection[str] = frozenset()) -> str:
+        """The column label; qualified by evaluator when its metric name is in ``ambiguous``."""
+        name = f"{self.evaluator}.{self.metric}" if self.metric in ambiguous else self.metric
         return f"{name} [{model_slug(self.judge)}]" if self.judge else name
 
 
@@ -37,19 +38,19 @@ class Stats:
     max: float
 
     @classmethod
-    def of(cls, values: list[float]) -> Stats:
+    def of(cls, values: Sequence[float]) -> Stats:
         return cls(len(values), fmean(values), min(values), max(values))
 
 
-@dataclass
+@dataclass(frozen=True)
 class AgentRow:
     slug: str
     harness: str
     model: str
     label: str | None
-    trials: list[TrialRecord] = field(default_factory=list)
-    numeric: dict[MetricKey, Stats] = field(default_factory=dict)
-    labels: dict[MetricKey, Counter[str]] = field(default_factory=dict)
+    trials: tuple[TrialRecord, ...] = ()
+    numeric: Mapping[MetricKey, Stats] = field(default_factory=dict)
+    labels: Mapping[MetricKey, Counter[str]] = field(default_factory=dict)
     errors: int = 0
     skipped: int = 0
 
@@ -71,10 +72,10 @@ class AgentRow:
         return total
 
 
-@dataclass
+@dataclass(frozen=True)
 class ProfileGroup:
     profile: str
-    rows: list[AgentRow]
+    rows: tuple[AgentRow, ...]
 
     def metric_keys(self) -> list[MetricKey]:
         return sorted({k for r in self.rows for k in r.numeric})
@@ -83,13 +84,13 @@ class ProfileGroup:
         return sorted({k for r in self.rows for k in r.labels})
 
 
-@dataclass
+@dataclass(frozen=True)
 class RunReport:
     run: RunRecord
-    groups: list[ProfileGroup]
-    scores: dict[str, list[Score]]
+    groups: tuple[ProfileGroup, ...]
+    scores: Mapping[str, Sequence[Score]]
     """All scores per trial ID."""
-    trials: list[TrialRecord]
+    trials: tuple[TrialRecord, ...]
 
     def ambiguous_metrics(self) -> set[str]:
         """Metric names produced by more than one evaluator."""
@@ -108,41 +109,51 @@ def distribution(counts: Counter[str]) -> str:
     return ", ".join(f"{label or '(none)'} {n}/{total}" for label, n in ranked)
 
 
-def aggregate(store: FileStore) -> RunReport:
-    run = store.read_run()
-    trials = store.list_trials()
-    scores = {
-        t.trial_id: [s for group in store.read_scores(t.trial_id).values() for s in group]
-        for t in trials
-    }
-    by_profile: dict[str, dict[str, AgentRow]] = defaultdict(dict)
-    values: dict[tuple[str, str], dict[MetricKey, list[float]]] = defaultdict(
-        lambda: defaultdict(list)
+def build_row(trials: Sequence[TrialRecord], scores: Sequence[Score]) -> AgentRow:
+    """One agent spec's row from its trials (same agent) and all their scores."""
+    agent = trials[0].agent
+    values: dict[MetricKey, list[float]] = defaultdict(list)
+    labels: dict[MetricKey, Counter[str]] = defaultdict(Counter)
+    for s in scores:
+        if s.status != ScoreStatus.OK:
+            continue
+        key = MetricKey(s.evaluator, s.metric, s.judge)
+        if s.value is not None and s.metric != STYLE:
+            values[key].append(s.value)
+        if s.label is not None:
+            labels[key][s.label] += 1
+    return AgentRow(
+        slug=agent.slug,
+        harness=agent.harness,
+        model=agent.model,
+        label=agent.label,
+        trials=tuple(trials),
+        numeric={k: Stats.of(v) for k, v in values.items()},
+        labels=dict(labels),
+        errors=sum(1 for s in scores if s.status == ScoreStatus.ERROR),
+        skipped=sum(1 for s in scores if s.status == ScoreStatus.SKIPPED),
     )
+
+
+def aggregate(
+    run: RunRecord, trials: Sequence[TrialRecord], scores: Mapping[str, Sequence[Score]]
+) -> RunReport:
+    """Group trials by profile and agent spec (config order) and summarise their scores."""
     order = {tid: i for i, tid in enumerate(run.trials)}  # expansion order = config order
-    for t in sorted(
+    ordered = sorted(
         trials, key=lambda t: (t.profile, order.get(t.trial_id, len(order)), t.trial_id)
-    ):
-        row = by_profile[t.profile].setdefault(
-            t.agent.slug, AgentRow(t.agent.slug, t.agent.harness, t.agent.model, t.agent.label)
+    )
+    grouped: dict[str, dict[str, list[TrialRecord]]] = defaultdict(dict)
+    for t in ordered:
+        grouped[t.profile].setdefault(t.agent.slug, []).append(t)
+    groups = tuple(
+        ProfileGroup(
+            profile,
+            tuple(
+                build_row(ts, [s for t in ts for s in scores.get(t.trial_id, ())])
+                for ts in by_slug.values()
+            ),
         )
-        row.trials.append(t)
-        for s in scores[t.trial_id]:
-            if s.status == ScoreStatus.ERROR:
-                row.errors += 1
-                continue
-            if s.status == ScoreStatus.SKIPPED:
-                row.skipped += 1
-                continue
-            key = MetricKey(s.evaluator, s.metric, s.judge)
-            if s.value is not None and s.metric != STYLE:
-                values[(t.profile, t.agent.slug)][key].append(s.value)
-            if s.label is not None:
-                row.labels.setdefault(key, Counter())[s.label] += 1
-    for (profile, slug), metrics in values.items():
-        row = by_profile[profile][slug]
-        row.numeric = {k: Stats.of(v) for k, v in metrics.items()}
-    groups = [
-        ProfileGroup(profile, list(rows.values())) for profile, rows in sorted(by_profile.items())
-    ]
-    return RunReport(run, groups, scores, trials)
+        for profile, by_slug in sorted(grouped.items())
+    )
+    return RunReport(run, groups, scores, tuple(trials))

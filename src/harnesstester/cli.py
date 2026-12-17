@@ -266,13 +266,13 @@ def report(
     from harnesstester.report.csv_export import render_csv
     from harnesstester.report.markdown import render
     from harnesstester.storage.duckdb_index import build_index
-    from harnesstester.storage.files import FileStore
+    from harnesstester.storage.files import FileStore, load_report_inputs
 
     _require_run_dir(run_dir)
     if format not in ("md", "csv"):
         typer.echo(f"unknown format '{format}' (md or csv)", err=True)
         _exit(ExitCode.VALIDATION_ERROR)
-    data = aggregate(FileStore(run_dir))
+    data = aggregate(*load_report_inputs(FileStore(run_dir)))
     if format == "md":
         path = run_dir / "report.md"
         write_text_atomic(path, render(data))

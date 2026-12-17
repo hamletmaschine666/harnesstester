@@ -33,7 +33,7 @@ METRICS = ("acceptance_passed", "acceptance_total", "acceptance_pass_rate")
 
 
 class AcceptanceSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     build_image: str = Field(min_length=1)
     """Defaults to the profile's eval_image."""

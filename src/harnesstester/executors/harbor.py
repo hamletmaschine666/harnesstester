@@ -70,7 +70,7 @@ VERIFIER_EXCEPTIONS = (
 )
 
 
-@dataclass
+@dataclass(frozen=True)
 class ProcessResult:
     returncode: int
     timed_out: bool = False
@@ -258,7 +258,9 @@ class HarborExecutor(Executor):
         )
         harbor_version = self.version() or "unknown"
 
-        def record(status: TrialStatus, message: str | None) -> TrialRecord:
+        def record(
+            status: TrialStatus, message: str | None, paths: TrialPaths = paths
+        ) -> TrialRecord:
             return TrialRecord(
                 trial_id=trial.trial_id,
                 run_id=ctx.run_id,
@@ -295,7 +297,7 @@ class HarborExecutor(Executor):
         harbor_trial = _find_trial_dir(job_dir)
         result: dict[str, Any] | None = None
         if harbor_trial is not None:
-            paths.harbor_trial_dir = harbor_trial.relative_to(run_dir)
+            paths = paths.model_copy(update={"harbor_trial_dir": harbor_trial.relative_to(run_dir)})
             result = _read_json(harbor_trial / HARBOR_RESULT)
             normalise(harbor_trial, tdir)
             if (job_dir / "job.log").is_file():
@@ -310,9 +312,9 @@ class HarborExecutor(Executor):
             status, message = TrialStatus.TIMEOUT, "Harbor process timed out"
         elif result is None:
             message = f"Harbor exited with code {outcome.returncode} without a trial result"
-        rec = record(status, message)
+        rec = record(status, message, paths)
         if result is not None:
-            _apply_result(rec, result)
+            rec = rec.model_copy(update=result_fields(rec, result))
         log.info("trial %s: %s%s", trial.trial_id, status, f" ({message})" if message else "")
         return rec
 
@@ -361,20 +363,27 @@ def normalise(harbor_trial: Path, trial_dir: Path) -> None:
         shutil.copy2(harbor_trial / "trial.log", logs / "trial.log")
 
 
-def _apply_result(record: TrialRecord, result: Mapping[str, Any]) -> None:
-    record.started_at = _parse_dt(result.get("started_at")) or record.started_at
-    record.finished_at = _parse_dt(result.get("finished_at")) or record.finished_at
-    if record.started_at and record.finished_at:
-        record.duration_s = (record.finished_at - record.started_at).total_seconds()
+def result_fields(record: TrialRecord, result: Mapping[str, Any]) -> dict[str, Any]:
+    """Fields of a ``TrialRecord`` that Harbor's trial result fills in (pure)."""
+    started = _parse_dt(result.get("started_at")) or record.started_at
+    finished = _parse_dt(result.get("finished_at")) or record.finished_at
     agent_info = result.get("agent_info") or {}
-    if agent_info.get("version"):
-        record.harness_version = str(agent_info["version"])
     rewards = (result.get("verifier_result") or {}).get("rewards") or {}
-    record.reward = {str(k): float(v) for k, v in rewards.items() if isinstance(v, int | float)}
     agent_result = result.get("agent_result") or {}
-    record.tokens_in = agent_result.get("n_input_tokens")
-    record.tokens_out = agent_result.get("n_output_tokens")
-    record.cost_usd = agent_result.get("cost_usd")
+    return {
+        "started_at": started,
+        "finished_at": finished,
+        "duration_s": (finished - started).total_seconds()
+        if started and finished
+        else record.duration_s,
+        "harness_version": str(agent_info["version"])
+        if agent_info.get("version")
+        else record.harness_version,
+        "reward": {str(k): float(v) for k, v in rewards.items() if isinstance(v, int | float)},
+        "tokens_in": agent_result.get("n_input_tokens"),
+        "tokens_out": agent_result.get("n_output_tokens"),
+        "cost_usd": agent_result.get("cost_usd"),
+    }
 
 
-__all__ = ["HarborExecutor", "ProcessResult", "classify", "normalise"]
+__all__ = ["HarborExecutor", "ProcessResult", "classify", "normalise", "result_fields"]

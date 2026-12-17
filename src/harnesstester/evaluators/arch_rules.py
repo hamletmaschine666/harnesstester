@@ -47,7 +47,7 @@ _LOCATION = re.compile(r"\((\w+\.java):(\d+)\)")
 
 
 class ArchRulesSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     rules: ExistingPath | None = None
     """Rules folder; default <task>/arch_rules/."""

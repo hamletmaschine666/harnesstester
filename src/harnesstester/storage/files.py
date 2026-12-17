@@ -68,3 +68,15 @@ def create_run_dir(results_dir: Path, experiment: str, run_id: str) -> tuple[Pat
             candidate = f"{run_id}-{n}"
             continue
         return path, candidate
+
+
+def load_report_inputs(
+    store: FileStore,
+) -> tuple[RunRecord, list[TrialRecord], dict[str, list[Score]]]:
+    """Run record, trials and all scores per trial: the inputs of ``report.aggregate``."""
+    trials = store.list_trials()
+    scores = {
+        t.trial_id: [s for group in store.read_scores(t.trial_id).values() for s in group]
+        for t in trials
+    }
+    return store.read_run(), trials, scores

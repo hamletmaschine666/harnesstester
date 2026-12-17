@@ -28,7 +28,10 @@ from harnesstester.domain.records import (
     ScoreStatus,
     TrialRecord,
     TrialStatus,
+    finished,
     utcnow,
+    with_evaluator_errors,
+    with_trials,
 )
 from harnesstester.errors import ExitCode
 from harnesstester.evaluators.base import Evaluator, TrialContext
@@ -43,7 +46,7 @@ from harnesstester.storage.files import FileStore, create_run_dir
 log = logging.getLogger("harnesstester.run")
 
 
-@dataclass
+@dataclass(frozen=True)
 class RunResult:
     run_dir: Path
     record: RunRecord
@@ -51,11 +54,18 @@ class RunResult:
     exit_code: ExitCode
 
 
-@dataclass
+@dataclass(frozen=True)
 class EvaluationSummary:
     scores_written: int = 0
     errors: int = 0
     skipped_existing: int = 0
+
+    def __add__(self, other: EvaluationSummary) -> EvaluationSummary:
+        return EvaluationSummary(
+            self.scores_written + other.scores_written,
+            self.errors + other.errors,
+            self.skipped_existing + other.skipped_existing,
+        )
 
 
 def git_commit() -> str | None:
@@ -169,19 +179,17 @@ def run_experiment(
             concurrency=concurrency or config.concurrency,
         )
         records = executor.run(trials, run_dir, ctx)
-        record.harness_versions = harness_versions(executor, config.agents, records)
         for rec in records:
             for sink in all_sinks:
                 sink.write_trial(rec)
-            record.trials[rec.trial_id] = rec.status
             log.info("trial %s: %s", rec.trial_id, rec.status)
+        record = with_trials(record, records, harness_versions(executor, config.agents, records))
         _write_run(all_sinks, record)
 
         summary = EvaluationSummary()
         if evaluate:
             summary = evaluate_trials(loaded, run_dir, records, sinks=all_sinks)
-        record.evaluator_errors = summary.errors
-        record.finished_at = utcnow()
+        record = finished(record, summary.errors, utcnow())
         _write_run(all_sinks, record)
         leaks = scrub_secrets(run_dir, [n for a in config.agents for n in a.env])
 
@@ -235,7 +243,7 @@ def evaluate_trials(
             if only_evaluators is not None and name not in only_evaluators:
                 continue
             if not force and store.has_scores(trial.trial_id, name):
-                summary.skipped_existing += 1
+                summary += EvaluationSummary(skipped_existing=1)
                 continue
             evaluator = evaluators.get(spec.type)(name)
             ctx = TrialContext(
@@ -248,8 +256,7 @@ def evaluate_trials(
             )
             scores = _evaluate_one(evaluator, ctx, loaded.settings[name])
             errors = sum(1 for s in scores if s.status == ScoreStatus.ERROR)
-            summary.errors += errors
-            summary.scores_written += len(scores)
+            summary += EvaluationSummary(scores_written=len(scores), errors=errors)
             for sink in out_sinks:
                 sink.write_scores(trial.trial_id, name, scores)
             log.info(
@@ -302,7 +309,7 @@ def load_run(run_dir: Path, config: Path | None = None) -> LoadedExperiment:
     return load_experiment(path, harnesses=None, profile=profile)
 
 
-@dataclass
+@dataclass(frozen=True)
 class EvaluateResult:
     summary: EvaluationSummary
     record: RunRecord
@@ -356,7 +363,7 @@ def evaluate_run(
             # keep the config these scores came from next to the original (M1 plan §10 Q8)
             stamp = (now or utcnow()).strftime("%Y%m%dT%H%M%SZ")
             write_yaml(loaded.resolved_dict(), run_dir / f"experiment.resolved.eval-{stamp}.yaml")
-        record.evaluator_errors = count_error_scores(store)
+        record = with_evaluator_errors(record, count_error_scores(store))
         _write_run(all_sinks, record)
         leaks = scrub_secrets(run_dir, [n for a in loaded.config.agents for n in a.env])
     failed = summary.errors > 0 or bool(leaks)

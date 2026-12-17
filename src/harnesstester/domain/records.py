@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -32,6 +33,8 @@ class TrialStatus(StrEnum):
 class TrialPaths(BaseModel):
     """Paths relative to the run directory."""
 
+    model_config = ConfigDict(frozen=True)
+
     workspace: Path
     trajectory: Path
     logs: Path
@@ -39,6 +42,8 @@ class TrialPaths(BaseModel):
 
 
 class TrialRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     trial_id: str
     """<harness>__<model-slug>__r<k>"""
     run_id: str
@@ -69,7 +74,7 @@ class ScoreStatus(StrEnum):
 
 
 class Score(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     trial_id: str
     evaluator: str
@@ -97,6 +102,8 @@ class Score(BaseModel):
 
 
 class DesignDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     key: str
     """From the configured checklist, e.g. "event_store"."""
     present: bool
@@ -107,6 +114,8 @@ class DesignDecision(BaseModel):
 class ArchJudgeVerdict(BaseModel):
     """Structured output requested from each architecture judge."""
 
+    model_config = ConfigDict(frozen=True)
+
     architecture_style: str
     secondary_styles: list[str] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0)
@@ -116,6 +125,8 @@ class ArchJudgeVerdict(BaseModel):
 
 class RunRecord(BaseModel):
     """run.json"""
+
+    model_config = ConfigDict(frozen=True)
 
     run_id: str
     experiment: str
@@ -130,3 +141,22 @@ class RunRecord(BaseModel):
     finished_at: datetime | None = None
     trials: dict[str, TrialStatus] = Field(default_factory=dict)
     evaluator_errors: int = 0
+
+
+def with_trials(
+    record: RunRecord,
+    trials: Sequence[TrialRecord],
+    harness_versions: Mapping[str, Mapping[str, str | None]],
+) -> RunRecord:
+    """The run record after the executor finished: trial statuses and harness versions."""
+    statuses = {**record.trials, **{t.trial_id: t.status for t in trials}}
+    versions = {h: dict(v) for h, v in harness_versions.items()}
+    return record.model_copy(update={"trials": statuses, "harness_versions": versions})
+
+
+def finished(record: RunRecord, evaluator_errors: int, at: datetime) -> RunRecord:
+    return record.model_copy(update={"evaluator_errors": evaluator_errors, "finished_at": at})
+
+
+def with_evaluator_errors(record: RunRecord, evaluator_errors: int) -> RunRecord:
+    return record.model_copy(update={"evaluator_errors": evaluator_errors})

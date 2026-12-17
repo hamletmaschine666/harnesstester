@@ -34,7 +34,7 @@ METRICS_AFTER_BUILD = (
 
 
 class BuildTestSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     image: str = Field(min_length=1)
     """Overrides the profile's eval_image."""

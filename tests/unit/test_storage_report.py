@@ -25,7 +25,7 @@ from harnesstester.report.csv_export import render_csv
 from harnesstester.report.markdown import render
 from harnesstester.run.pipeline import sync_run
 from harnesstester.storage.duckdb_index import build_index
-from harnesstester.storage.files import FileStore
+from harnesstester.storage.files import FileStore, load_report_inputs
 from harnesstester.storage.mongo import MongoSink, open_mongo_sink
 
 T0 = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
@@ -140,7 +140,7 @@ def make_run(tmp_path: Path) -> Path:
 
 
 def test_aggregate(tmp_path: Path) -> None:
-    report = aggregate(FileStore(make_run(tmp_path)))
+    report = aggregate(*load_report_inputs(FileStore(make_run(tmp_path))))
     [group] = report.groups
     assert group.profile == "java-maven"
     oc, goose = group.rows
@@ -158,7 +158,7 @@ def test_aggregate(tmp_path: Path) -> None:
 
 
 def test_markdown_report(tmp_path: Path) -> None:
-    text = render(aggregate(FileStore(make_run(tmp_path))))
+    text = render(aggregate(*load_report_inputs(FileStore(make_run(tmp_path)))))
     assert "## Profile `java-maven`" in text
     summary = text.split("### Summary")[1].split("###")[0]
     rows = [
@@ -180,7 +180,11 @@ def test_markdown_report(tmp_path: Path) -> None:
 
 
 def test_csv_export(tmp_path: Path) -> None:
-    rows = list(csv.DictReader(io.StringIO(render_csv(aggregate(FileStore(make_run(tmp_path)))))))
+    rows = list(
+        csv.DictReader(
+            io.StringIO(render_csv(aggregate(*load_report_inputs(FileStore(make_run(tmp_path))))))
+        )
+    )
     assert len(rows) == 5 * 10
     first = rows[0]
     assert first["harness"] in {"opencode", "goose"} and first["run_id"] == "run1"

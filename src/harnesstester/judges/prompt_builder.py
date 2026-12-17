@@ -37,7 +37,19 @@ PLACEHOLDERS = ("{taxonomy}", "{decisions}", "{file_tree}", "{files}")
 Counter = Callable[[str], int]
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
+class PromptInputs:
+    """Everything the prompt depends on besides the workspace files."""
+
+    template: str
+    taxonomy: Sequence[str]
+    decisions: Sequence[str]
+    include: Sequence[str]
+    exclude: Sequence[str]
+    budget: int
+
+
+@dataclass(frozen=True)
 class BuiltPrompt:
     text: str
     tokens: int
@@ -55,6 +67,24 @@ class BuiltPrompt:
             "skipped": self.skipped,
             "excluded": self.excluded,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class Selection:
+    visible: tuple[str, ...]
+    """Workspace files the judge may see, in walk order (the file tree)."""
+    ranked: tuple[str, ...]
+    """Visible files matching ``include``, in priority order (the file contents)."""
+    excluded: tuple[str, ...]
+    """Files ``include`` asked for that the exclusions removed."""
+
+
+@dataclass(frozen=True, slots=True)
+class Fitted:
+    blocks: tuple[str, ...]
+    included: tuple[str, ...]
+    truncated: tuple[str, ...]
+    skipped: tuple[dict[str, str], ...]
 
 
 def _bullets(values: Sequence[str]) -> str:
@@ -81,62 +111,96 @@ def _render(template: str, taxonomy: str, decisions: str, tree: str, files: str)
     return f"{text}\n\n## Files\n\n{files}"
 
 
-def build_prompt(
-    workspace: Path,
-    template: str,
-    *,
-    taxonomy: Sequence[str],
-    decisions: Sequence[str],
-    include: Sequence[str],
-    exclude: Sequence[str],
-    budget: int,
-    count: Counter,
-) -> BuiltPrompt:
+def select_files(paths: Sequence[str], include: Sequence[str], exclude: Sequence[str]) -> Selection:
     exclude_all = [*HARNESS_FILES, *exclude]
-    every = list(walk_files(workspace))
-    visible = [rel for rel in every if not matches(rel, exclude_all)]
+    visible = [rel for rel in paths if not matches(rel, exclude_all)]
     shown = set(visible)
-    excluded = [r for r in every if r not in shown and first_match(r, include) is not None]
+    excluded = [r for r in paths if r not in shown and first_match(r, include) is not None]
+    ranked = sorted((idx, rel) for rel in visible if (idx := first_match(rel, include)) is not None)
+    return Selection(tuple(visible), tuple(rel for _, rel in ranked), tuple(excluded))
 
-    tree_lines = visible[:MAX_TREE_LINES]
+
+def file_tree(visible: Sequence[str]) -> str:
+    lines = list(visible[:MAX_TREE_LINES])
     if len(visible) > MAX_TREE_LINES:
-        tree_lines.append(f"... ({len(visible) - MAX_TREE_LINES} more files)")
-    tree = "\n".join(tree_lines) or "(empty workspace)"
-    tax, dec = _bullets(taxonomy), _bullets(decisions)
+        lines.append(f"... ({len(visible) - MAX_TREE_LINES} more files)")
+    return "\n".join(lines) or "(empty workspace)"
 
-    ranked = sorted(
-        ((idx, rel) for rel in visible if (idx := first_match(rel, include)) is not None),
-    )
-    result = BuiltPrompt(text="", tokens=0, excluded=excluded)
-    remaining = budget - count(_render(template, tax, dec, tree, ""))
+
+def truncate_to_fit(rel: str, content: str, remaining: int, count: Counter) -> str | None:
+    """A truncated block of ``content`` within ``remaining`` tokens, or ``None``."""
+    if remaining < MIN_PARTIAL_TOKENS:
+        return None
+    cut, tokens = content, count(_file_block(rel, content))
+    for _ in range(8):
+        cut = cut[: int(len(cut) * remaining / max(tokens, 1) * 0.9)]
+        block = _file_block(rel, cut + TRUNCATED_MARK)
+        tokens = count(block)
+        if tokens <= remaining:
+            return block
+    return None
+
+
+def fit_files(sources: Sequence[tuple[str, str | None]], budget: int, count: Counter) -> Fitted:
+    """Whole files in priority order while they fit, then one truncated file, then skips.
+
+    ``sources`` pairs a path with its text, or ``None`` when it is not UTF-8 text.
+    """
     blocks: list[str] = []
-    for _, rel in ranked:
-        try:
-            content = (workspace / rel).read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            result.skipped.append({"path": rel, "reason": "not a UTF-8 text file"})
+    included: list[str] = []
+    truncated: list[str] = []
+    skipped: list[dict[str, str]] = []
+    remaining = budget
+    for rel, content in sources:
+        if content is None:
+            skipped.append({"path": rel, "reason": "not a UTF-8 text file"})
             continue
         block = _file_block(rel, content)
         tokens = count(block)
         if tokens <= remaining:
             blocks.append(block)
-            result.included.append(rel)
+            included.append(rel)
             remaining -= tokens
-            continue
-        if remaining >= MIN_PARTIAL_TOKENS:
-            cut = content
-            for _ in range(8):
-                cut = cut[: int(len(cut) * remaining / max(tokens, 1) * 0.9)]
-                block = _file_block(rel, cut + TRUNCATED_MARK)
-                tokens = count(block)
-                if tokens <= remaining:
-                    break
-            if tokens <= remaining:
-                blocks.append(block)
-                result.truncated.append(rel)
-                remaining = 0
-                continue
-        result.skipped.append({"path": rel, "reason": "token budget"})
-    result.text = _render(template, tax, dec, tree, "".join(blocks))
-    result.tokens = count(result.text)
-    return result
+        elif (partial := truncate_to_fit(rel, content, remaining, count)) is not None:
+            blocks.append(partial)
+            truncated.append(rel)
+            remaining = 0
+        else:
+            skipped.append({"path": rel, "reason": "token budget"})
+    return Fitted(tuple(blocks), tuple(included), tuple(truncated), tuple(skipped))
+
+
+def compose_prompt(
+    inputs: PromptInputs,
+    selection: Selection,
+    sources: Sequence[tuple[str, str | None]],
+    count: Counter,
+) -> BuiltPrompt:
+    """The prompt from already-read files: pure, so it is tested without a workspace."""
+    tree = file_tree(selection.visible)
+    tax, dec = _bullets(inputs.taxonomy), _bullets(inputs.decisions)
+    frame_tokens = count(_render(inputs.template, tax, dec, tree, ""))
+    fitted = fit_files(sources, inputs.budget - frame_tokens, count)
+    text = _render(inputs.template, tax, dec, tree, "".join(fitted.blocks))
+    return BuiltPrompt(
+        text=text,
+        tokens=count(text),
+        included=list(fitted.included),
+        truncated=list(fitted.truncated),
+        skipped=list(fitted.skipped),
+        excluded=list(selection.excluded),
+    )
+
+
+def read_text_or_none(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        return None
+
+
+def build_prompt(workspace: Path, inputs: PromptInputs, count: Counter) -> BuiltPrompt:
+    """Read the workspace, then compose the prompt."""
+    selection = select_files(list(walk_files(workspace)), inputs.include, inputs.exclude)
+    sources = [(rel, read_text_or_none(workspace / rel)) for rel in selection.ranked]
+    return compose_prompt(inputs, selection, sources, count)

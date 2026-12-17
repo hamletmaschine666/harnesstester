@@ -44,7 +44,7 @@ class Mount:
         return f"{self.source}:{self.target}" + (":ro" if self.read_only else "")
 
 
-@dataclass
+@dataclass(frozen=True)
 class ContainerResult:
     exit_code: int
     output: str = ""
@@ -69,7 +69,7 @@ class ContainerError(RuntimeError):
     """The container could not be started; an infrastructure problem, not a result."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class ContainerOptions:
     """Host-specific settings, read from the environment by default."""
 

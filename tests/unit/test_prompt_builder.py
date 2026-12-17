@@ -4,7 +4,12 @@ from pathlib import Path
 from typing import Any
 
 from harnesstester.judges.client import approx_tokens
-from harnesstester.judges.prompt_builder import TRUNCATED_MARK, BuiltPrompt, build_prompt
+from harnesstester.judges.prompt_builder import (
+    TRUNCATED_MARK,
+    BuiltPrompt,
+    PromptInputs,
+    build_prompt,
+)
 from tests.conftest import REPO_ROOT
 
 TEMPLATE = (REPO_ROOT / "prompts" / "arch_judge.md").read_text()
@@ -31,7 +36,8 @@ def _build(ws: Path, budget: int = 100_000, **kw: Any) -> BuiltPrompt:
         "count": approx_tokens,
     }
     args.update(kw)
-    return build_prompt(ws, TEMPLATE, **args)
+    count = args.pop("count")
+    return build_prompt(ws, PromptInputs(template=TEMPLATE, **args), count)
 
 
 def test_tree_files_and_placeholders(tmp_path: Path) -> None:

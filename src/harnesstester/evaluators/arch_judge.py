@@ -18,7 +18,7 @@ from harnesstester.domain.records import ArchJudgeVerdict, Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
 from harnesstester.judges.client import JudgeClient, JudgeReply
-from harnesstester.judges.prompt_builder import BuiltPrompt, build_prompt
+from harnesstester.judges.prompt_builder import BuiltPrompt, PromptInputs, build_prompt
 from harnesstester.profiles.models import ToolchainProfile
 
 STYLE = "architecture_style"
@@ -29,7 +29,7 @@ RETRY_NOTE = (
 
 
 class ArchJudgeSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     judges: list[str] = Field(min_length=1)
     """Judge models as provider/model."""
@@ -118,6 +118,14 @@ class ArchJudgeEvaluator(Evaluator):
         client: JudgeClient = ctx.judge_client or _real_client()
         template = settings.rubric.read_text(encoding="utf-8")
         schema = verdict_schema(settings.taxonomy, settings.decisions)
+        inputs = PromptInputs(
+            template=template,
+            taxonomy=settings.taxonomy,
+            decisions=settings.decisions,
+            include=settings.judge_include,
+            exclude=[*settings.judge_exclude, *settings.exclude_from_judge],
+            budget=settings.token_budget,
+        )
         scores: list[Score] = []
         styles: dict[str, str | None] = {}
         manifests: dict[str, Any] = {}
@@ -126,16 +134,7 @@ class ArchJudgeEvaluator(Evaluator):
             def count(text: str, judge: str = judge) -> int:
                 return client.count_tokens(judge, text)
 
-            built = build_prompt(
-                ctx.workspace,
-                template,
-                taxonomy=settings.taxonomy,
-                decisions=settings.decisions,
-                include=settings.judge_include,
-                exclude=[*settings.judge_exclude, *settings.exclude_from_judge],
-                budget=settings.token_budget,
-                count=count,
-            )
+            built = build_prompt(ctx.workspace, inputs, count)
             manifests[judge] = built.manifest(settings.token_budget)
             try:
                 verdict = self._ask(ctx, client, judge, built, schema, settings.judge_params)

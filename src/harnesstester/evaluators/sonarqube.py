@@ -38,7 +38,7 @@ _KEY_CHARS = re.compile(r"[^A-Za-z0-9_.:-]+")
 
 
 class SonarqubeSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     needs_build: bool = False
     build_cmd: list[str] = Field(default_factory=list)

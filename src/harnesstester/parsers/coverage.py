@@ -9,7 +9,7 @@ from typing import Literal
 from harnesstester.parsers.xml import ReportParseError, load
 
 
-@dataclass
+@dataclass(frozen=True)
 class CoverageSummary:
     line_rate: float
     branch_rate: float | None

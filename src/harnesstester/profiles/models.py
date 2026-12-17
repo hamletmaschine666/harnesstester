@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class CoverageSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     format: Literal["jacoco", "cobertura"]
     path: str = Field(min_length=1)
@@ -16,7 +16,7 @@ class CoverageSpec(BaseModel):
 
 
 class SonarSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     needs_build: bool = False
     build_cmd: list[str] = Field(default_factory=list)
@@ -24,7 +24,7 @@ class SonarSpec(BaseModel):
 
 
 class ToolSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     tool: str = Field(min_length=1)
     """archunit, dependency-cruiser, import-linter, pit, stryker, mutmut."""
@@ -33,7 +33,7 @@ class ToolSpec(BaseModel):
 
 
 class ToolchainProfile(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(pattern=r"^[a-z0-9-]+$")
     language: Literal["java", "typescript", "python"]

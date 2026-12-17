@@ -23,7 +23,7 @@ from harnesstester.profiles.models import ToolchainProfile
 class NoSettings(BaseModel):
     """Settings model for evaluators without settings."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
 
 @dataclass(frozen=True)

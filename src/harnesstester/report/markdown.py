@@ -69,7 +69,7 @@ def _summary(group: ProfileGroup) -> list[str]:
 def _all_metrics(group: ProfileGroup, ambiguous: set[str]) -> list[str]:
     header = ["metric", *(_agent(r) for r in group.rows)]
     rows = [
-        [key.display(key.metric in ambiguous), *(fmt_stats(r.numeric.get(key)) for r in group.rows)]
+        [key.display(ambiguous), *(fmt_stats(r.numeric.get(key)) for r in group.rows)]
         for key in group.metric_keys()
     ]
     return _table(header, rows) if rows else ["(no numeric scores)"]
@@ -82,7 +82,7 @@ def _labels(group: ProfileGroup, ambiguous: set[str]) -> list[str]:
     header = ["metric", *(_agent(r) for r in group.rows)]
     rows = [
         [
-            key.display(key.metric in ambiguous),
+            key.display(ambiguous),
             *(distribution(r.labels.get(key, Counter())) or "-" for r in group.rows),
         ]
         for key in keys

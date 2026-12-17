@@ -29,7 +29,7 @@ OWN_FIELDS = {"trial_id", "evaluator", "evaluator_version", "judge", "created_at
 
 
 class CommandSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     image: str | None = None
     """Image the command runs in; without one it runs on the host."""

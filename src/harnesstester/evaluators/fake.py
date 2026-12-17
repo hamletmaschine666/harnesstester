@@ -12,7 +12,7 @@ from harnesstester.evaluators.registry import register
 
 
 class FakeMetric(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     metric: str
     value: float | None = None
@@ -26,7 +26,7 @@ class FakeMetric(BaseModel):
 
 
 class FakeSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     metrics: list[FakeMetric] = Field(
         default_factory=lambda: [

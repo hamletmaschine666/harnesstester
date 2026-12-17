@@ -24,7 +24,7 @@ ENV_NAME_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*$"
 class AgentSpec(BaseModel):
     """One harness + model combination."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     harness: str = Field(min_length=1)
     """Harbor agent name, e.g. "opencode", "goose", "openhands"."""
@@ -66,7 +66,7 @@ class AgentSpec(BaseModel):
 class EvaluatorSpec(BaseModel):
     """One evaluator instance in an experiment."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     type: str = Field(min_length=1)
     """Registry key: build_test, acceptance, arch_judge, sonarqube, ..."""
@@ -92,7 +92,7 @@ class EvaluatorSpec(BaseModel):
 class ExperimentConfig(BaseModel):
     """A declarative experiment: one task, one profile, agents x repeats, evaluators."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(pattern=r"^[a-z0-9-]+$")
     description: str = ""
