@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from harnesstester.containers import ContainerRunner, DockerRunner, Mount, cache_volume
 from harnesstester.domain.records import Score, ScoreStatus, TrialRecord
+from harnesstester.fs import write_text_atomic
 from harnesstester.profiles.models import ToolchainProfile
 
 
@@ -80,8 +81,7 @@ class TrialContext:
 
     def write_artifact(self, name: str, text: str) -> Path:
         path = self.artifacts_dir / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        write_text_atomic(path, text)
         return path
 
     @property

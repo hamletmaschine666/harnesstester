@@ -13,6 +13,7 @@ from harnesstester.config.expand import TrialSpec
 from harnesstester.domain import layout
 from harnesstester.domain.records import TrialPaths, TrialRecord, TrialStatus, utcnow
 from harnesstester.executors.base import Executor, RunContext
+from harnesstester.fs import write_text_atomic
 
 FAKE_VERSION = "fake"
 
@@ -47,9 +48,9 @@ class FakeExecutor(Executor):
         tdir = layout.trial_dir(run_dir, trial.trial_id)
         logs = tdir / layout.LOGS_DIR
         logs.mkdir(parents=True, exist_ok=True)
-        (logs / "agent.log").write_text(
+        write_text_atomic(
+            logs / "agent.log",
             f"fake agent {trial.agent.harness} / {trial.agent.model}, status {status}\n",
-            encoding="utf-8",
         )
         if not status.failed:
             self._write_outputs(trial, tdir)
@@ -92,14 +93,12 @@ class FakeExecutor(Executor):
             return
         ws = tdir / layout.WORKSPACE_DIR
         (ws / "src").mkdir(parents=True, exist_ok=True)
-        (ws / "README.md").write_text("# Fake workspace\n", encoding="utf-8")
-        (ws / "src" / "main.txt").write_text(f"written by {trial.trial_id}\n", encoding="utf-8")
+        write_text_atomic(ws / "README.md", "# Fake workspace\n")
+        write_text_atomic(ws / "src" / "main.txt", f"written by {trial.trial_id}\n")
         trajectory = {
             "schema_version": "fake",
             "agent": {"name": trial.agent.harness, "model_name": trial.agent.model},
             "steps": [{"step_id": 1, "source": "agent", "message": "fake step"}],
             "final_metrics": {"total_prompt_tokens": 1000, "total_completion_tokens": 500},
         }
-        (tdir / layout.TRAJECTORY_FILE).write_text(
-            json.dumps(trajectory, indent=2) + "\n", encoding="utf-8"
-        )
+        write_text_atomic(tdir / layout.TRAJECTORY_FILE, json.dumps(trajectory, indent=2) + "\n")

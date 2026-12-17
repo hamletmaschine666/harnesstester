@@ -11,6 +11,8 @@ import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from harnesstester.fs import write_bytes_atomic
+
 ENV_FILE_VAR = "HARNESSTESTER_ENV_FILE"
 SECRET_NAME = re.compile(r"(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$|^SONAR_TOKEN$")
 MIN_SECRET_LEN = 8
@@ -74,7 +76,7 @@ def mask_tree(root: Path, values: set[str], placeholder: str = "***") -> int:
         for value, ph in encoded:
             new = new.replace(value, ph)
         if new != data:
-            path.write_bytes(new)
+            write_bytes_atomic(path, new)
             changed += 1
     return changed
 

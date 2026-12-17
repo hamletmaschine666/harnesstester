@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from harnesstester.errors import InfraError
+from harnesstester.fs import write_text_atomic
 from harnesstester.infra.http import Http, UrllibHttp
 from harnesstester.infra.services import (
     COMPOSE_NETWORK,
@@ -141,10 +142,9 @@ class SonarServer:
         if not resp.ok:
             raise InfraError(f"could not create a SonarQube token: {_errors(resp.json())}")
         token = str(resp.json()["token"])
-        self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.state_file.touch(mode=0o600, exist_ok=True)
-        self.state_file.write_text(f"SONAR_URL={self.url}\nSONAR_TOKEN={token}\n", encoding="utf-8")
-        self.state_file.chmod(0o600)
+        write_text_atomic(
+            self.state_file, f"SONAR_URL={self.url}\nSONAR_TOKEN={token}\n", mode=0o600
+        )
         return token
 
     # --- analysis results ----------------------------------------------------------------

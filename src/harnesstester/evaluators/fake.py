@@ -50,7 +50,7 @@ class FakeEvaluator(Evaluator):
         if ctx.trial_id in settings.fail_trials:
             raise RuntimeError(f"fake failure on {ctx.trial_id}")
         if settings.write_artifact:
-            (ctx.artifacts_dir / "fake.txt").write_text("fake artifact\n", encoding="utf-8")
+            ctx.write_artifact("fake.txt", "fake artifact\n")
         return [
             self.score(ctx, m.metric, value=m.value, label=m.label, rationale="fake")
             for m in settings.metrics

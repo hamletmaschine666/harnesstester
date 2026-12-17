@@ -15,6 +15,7 @@ from harnesstester.errors import ConfigError, ExitCode, InfraError
 from harnesstester.executors.base import Executor
 from harnesstester.executors.fake import FakeExecutor
 from harnesstester.executors.harbor import HarborExecutor
+from harnesstester.fs import write_text_atomic
 from harnesstester.loading.experiment import LoadedExperiment, load_experiment
 from harnesstester.storage.base import ResultSink
 
@@ -274,10 +275,10 @@ def report(
     data = aggregate(FileStore(run_dir))
     if format == "md":
         path = run_dir / "report.md"
-        path.write_text(render(data), encoding="utf-8")
+        write_text_atomic(path, render(data))
     else:
         path = run_dir / "scores.csv"
-        path.write_text(render_csv(data), encoding="utf-8")
+        write_text_atomic(path, render_csv(data))
     build_index(run_dir)
     typer.echo(str(path))
 

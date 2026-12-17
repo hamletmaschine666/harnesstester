@@ -14,6 +14,8 @@ from typing import Any
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from harnesstester.fs import write_text_atomic
+
 
 class YamlDocument:
     """A parsed YAML document: plain data plus a lookup of source positions by field path."""
@@ -64,4 +66,4 @@ def dump_yaml(data: Any) -> str:
 
 def write_yaml(data: Any, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(dump_yaml(data), encoding="utf-8")
+    write_text_atomic(path, dump_yaml(data))
