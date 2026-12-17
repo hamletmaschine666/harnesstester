@@ -8,10 +8,10 @@ from typing import Any
 import pytest
 
 from harnesstester.config.expand import expand
-from harnesstester.config.loader import LoadedExperiment, load_experiment
+from harnesstester.domain.records import TrialStatus
 from harnesstester.executors.base import RunContext
 from harnesstester.executors.harbor import HarborExecutor, ProcessResult, classify
-from harnesstester.run.records import TrialStatus
+from harnesstester.loading.experiment import LoadedExperiment, load_experiment
 from tests.conftest import FIXTURES
 
 MakeConfig = Callable[..., Path]

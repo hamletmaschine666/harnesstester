@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from harnesstester.config.models import AgentSpec, EvaluatorSpec
-from harnesstester.run.records import (
+from harnesstester.domain.records import (
     ArchJudgeVerdict,
     RunRecord,
     Score,

@@ -15,8 +15,8 @@ from typing import Any, ClassVar
 
 from harnesstester.config.expand import TrialSpec
 from harnesstester.config.models import ExperimentConfig
+from harnesstester.domain.records import TrialRecord
 from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.run.records import TrialRecord
 
 
 @dataclass(frozen=True)

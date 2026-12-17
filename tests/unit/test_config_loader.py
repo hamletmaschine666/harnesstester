@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from harnesstester.config.loader import load_experiment
 from harnesstester.errors import ConfigError, FieldError
+from harnesstester.loading.experiment import load_experiment
 from tests.conftest import EXAMPLE_CONFIG, REPO_ROOT
 
 MakeConfig = Callable[..., Path]

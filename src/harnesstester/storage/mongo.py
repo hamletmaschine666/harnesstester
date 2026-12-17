@@ -11,9 +11,9 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from harnesstester.domain.records import RunRecord, Score, TrialRecord
 from harnesstester.errors import InfraError
 from harnesstester.infra.services import DEFAULT_MONGO_URI, ensure_service, mongo_uri, tcp_is_open
-from harnesstester.run.records import RunRecord, Score, TrialRecord
 
 log = logging.getLogger(__name__)
 DB_NAME = "harnesstester"

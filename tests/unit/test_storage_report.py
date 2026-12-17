@@ -11,12 +11,7 @@ from typing import Any
 import pytest
 
 from harnesstester.config.models import AgentSpec
-from harnesstester.errors import InfraError
-from harnesstester.report.aggregate import aggregate, distribution
-from harnesstester.report.csv_export import render_csv
-from harnesstester.report.markdown import render
-from harnesstester.run.pipeline import sync_run
-from harnesstester.run.records import (
+from harnesstester.domain.records import (
     RunRecord,
     Score,
     ScoreStatus,
@@ -24,6 +19,11 @@ from harnesstester.run.records import (
     TrialRecord,
     TrialStatus,
 )
+from harnesstester.errors import InfraError
+from harnesstester.report.aggregate import aggregate, distribution
+from harnesstester.report.csv_export import render_csv
+from harnesstester.report.markdown import render
+from harnesstester.run.pipeline import sync_run
 from harnesstester.storage.duckdb_index import build_index
 from harnesstester.storage.files import FileStore
 from harnesstester.storage.mongo import MongoSink, open_mongo_sink

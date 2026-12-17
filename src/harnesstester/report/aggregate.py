@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from statistics import fmean
 
 from harnesstester.config.slugs import model_slug
-from harnesstester.run.records import RunRecord, Score, ScoreStatus, TrialRecord
+from harnesstester.domain.records import RunRecord, Score, ScoreStatus, TrialRecord
 from harnesstester.storage.files import FileStore
 
 STYLE = "architecture_style"

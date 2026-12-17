@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.arch_judge import (
     ArchJudgeEvaluator,
     ArchJudgeSettings,
@@ -14,8 +15,7 @@ from harnesstester.evaluators.arch_judge import (
 )
 from harnesstester.evaluators.base import TrialContext
 from harnesstester.judges.client import FakeJudgeClient, scripted_judge_from_env
-from harnesstester.profiles.resolve import resolve_settings
-from harnesstester.run.records import Score, ScoreStatus
+from harnesstester.loading.settings import resolve_settings
 from tests.conftest import REPO_ROOT
 from tests.unit.fakes import make_ctx
 

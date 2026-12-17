@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
-from harnesstester.run.records import RunRecord, Score, TrialRecord
+from harnesstester.domain.records import RunRecord, Score, TrialRecord
 
 
 class ResultSink(Protocol):

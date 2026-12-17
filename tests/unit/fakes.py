@@ -67,9 +67,9 @@ def make_ctx(
 ) -> object:
     """A TrialContext over a tiny workspace in ``tmp_path``."""
     from harnesstester.config.models import AgentSpec
+    from harnesstester.domain.records import TrialPaths, TrialRecord, TrialStatus
     from harnesstester.evaluators.base import TrialContext
     from harnesstester.profiles.loader import load_profile
-    from harnesstester.run.records import TrialPaths, TrialRecord, TrialStatus
     from tests.conftest import REPO_ROOT
 
     run_dir = tmp_path / "run"

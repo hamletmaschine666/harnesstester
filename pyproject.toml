@@ -57,3 +57,21 @@ addopts = "-m 'not integration' --strict-markers"
 markers = [
     "integration: needs Docker or network; opt in with -m integration",
 ]
+
+[tool.importlinter]
+root_package = "harnesstester"
+
+[[tool.importlinter.contracts]]
+name = "Layers (ADR 0001 R9): a layer imports only from layers below it"
+type = "layers"
+layers = [
+    "harnesstester.cli",
+    "harnesstester.run",
+    "harnesstester.loading | harnesstester.report",
+    "harnesstester.evaluators | harnesstester.executors | harnesstester.storage",
+    "harnesstester.infra | harnesstester.judges | harnesstester.containers | harnesstester.tasks | harnesstester.parsers",
+    "harnesstester.profiles | harnesstester.secrets_env",
+    "harnesstester.domain",
+    "harnesstester.config",
+    "harnesstester.errors | harnesstester.globs",
+]

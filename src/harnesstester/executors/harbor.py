@@ -23,11 +23,11 @@ from typing import Any, ClassVar, Protocol
 
 from harnesstester.config.expand import TrialSpec
 from harnesstester.config.yaml_io import write_yaml
+from harnesstester.domain import layout
+from harnesstester.domain.records import TrialPaths, TrialRecord, TrialStatus, utcnow
 from harnesstester.errors import InfraError
 from harnesstester.executors.base import Executor, RunContext
-from harnesstester.executors.harbor_defaults import HARNESS_VERSIONS
-from harnesstester.run import layout
-from harnesstester.run.records import TrialPaths, TrialRecord, TrialStatus, utcnow
+from harnesstester.executors.harbor_defaults import HARNESS_VERSIONS, SUPPORTED_HARNESSES
 from harnesstester.secrets_env import mask_tree, merged_environ, secret_values
 
 log = logging.getLogger("harnesstester.executors.harbor")
@@ -144,10 +144,7 @@ def _parse_dt(value: Any) -> datetime | None:
 
 class HarborExecutor(Executor):
     name = "harbor"
-    SUPPORTED_HARNESSES: ClassVar[frozenset[str] | None] = frozenset(
-        {"opencode", "goose", "openhands", "oracle"}
-    )
-    """Harbor 0.28.0 agent names this tool supports (verified with ``harbor run --help``)."""
+    SUPPORTED_HARNESSES: ClassVar[frozenset[str] | None] = SUPPORTED_HARNESSES
 
     def __init__(
         self,

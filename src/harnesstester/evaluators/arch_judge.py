@@ -14,12 +14,12 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError,
 
 from harnesstester.config.paths import ExistingPath
 from harnesstester.config.slugs import model_slug
+from harnesstester.domain.records import ArchJudgeVerdict, Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
 from harnesstester.judges.client import JudgeClient, JudgeReply
 from harnesstester.judges.prompt_builder import BuiltPrompt, build_prompt
 from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.run.records import ArchJudgeVerdict, Score, ScoreStatus
 
 STYLE = "architecture_style"
 RETRY_NOTE = (

@@ -6,10 +6,10 @@ from typing import Any
 import pytest
 
 from harnesstester.containers import ContainerResult
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import TrialContext
 from harnesstester.evaluators.sonarqube import METRICS, SonarqubeEvaluator, project_key
-from harnesstester.profiles.resolve import resolve_settings
-from harnesstester.run.records import Score, ScoreStatus
+from harnesstester.loading.settings import resolve_settings
 from tests.unit.fakes import Call, FakeRunner, make_ctx
 
 TOKEN = "sqa_secret_token_value"

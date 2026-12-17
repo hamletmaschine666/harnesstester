@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import ClassVar
 
 from harnesstester.config.expand import TrialSpec
+from harnesstester.domain import layout
+from harnesstester.domain.records import TrialPaths, TrialRecord, TrialStatus, utcnow
 from harnesstester.executors.base import Executor, RunContext
-from harnesstester.run import layout
-from harnesstester.run.records import TrialPaths, TrialRecord, TrialStatus, utcnow
 
 FAKE_VERSION = "fake"
 

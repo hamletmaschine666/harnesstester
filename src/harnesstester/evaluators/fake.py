@@ -6,9 +6,9 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from harnesstester.domain.records import Score
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
-from harnesstester.run.records import Score
 
 
 class FakeMetric(BaseModel):

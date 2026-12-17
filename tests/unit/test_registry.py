@@ -6,9 +6,9 @@ import pytest
 from pydantic import BaseModel
 
 from harnesstester import evaluators
+from harnesstester.domain.records import Score
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import UnknownEvaluatorError, register, unregister
-from harnesstester.run.records import Score
 
 BUILTINS = {
     "build_test",

@@ -16,11 +16,11 @@ from typing import Any, Self
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
 from harnesstester.containers import ContainerOptions, Mount, copy_workspace
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
 from harnesstester.judges.prompt_builder import HARNESS_FILES
 from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.run.records import Score, ScoreStatus
 
 SCANNER_IMAGE = "sonarsource/sonar-scanner-cli:12.1"
 SRC = "/usr/src"

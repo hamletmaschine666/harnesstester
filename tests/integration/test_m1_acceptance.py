@@ -21,8 +21,8 @@ from typer.testing import CliRunner
 
 from harnesstester.cli import app
 from harnesstester.config.yaml_io import load_yaml, write_yaml
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.infra.sonar import state_dir
-from harnesstester.run.records import Score, ScoreStatus
 from harnesstester.storage.files import FileStore
 from tests.conftest import REPO_ROOT
 

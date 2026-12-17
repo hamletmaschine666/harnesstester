@@ -15,8 +15,8 @@ from typing import Any, ClassVar
 from pydantic import BaseModel, ConfigDict
 
 from harnesstester.containers import ContainerRunner, DockerRunner, Mount, cache_volume
+from harnesstester.domain.records import Score, ScoreStatus, TrialRecord
 from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.run.records import Score, ScoreStatus, TrialRecord
 
 
 class NoSettings(BaseModel):
@@ -86,7 +86,7 @@ class TrialContext:
 
     @property
     def artifacts_dir(self) -> Path:
-        from harnesstester.run.layout import artifacts_dir
+        from harnesstester.domain.layout import artifacts_dir
 
         path = artifacts_dir(self.run_dir, self.trial.trial_id, self.evaluator_name)
         path.mkdir(parents=True, exist_ok=True)

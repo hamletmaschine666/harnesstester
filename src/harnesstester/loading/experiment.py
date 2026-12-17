@@ -21,13 +21,13 @@ from harnesstester.config.errors_convert import field_errors
 from harnesstester.config.models import ExperimentConfig
 from harnesstester.config.yaml_io import load_yaml
 from harnesstester.errors import ConfigError, FieldError
-from harnesstester.executors.harbor import HarborExecutor
+from harnesstester.executors.harbor_defaults import SUPPORTED_HARNESSES
+from harnesstester.loading.settings import resolve_settings
 from harnesstester.profiles.loader import find_profiles_dir, list_profiles, load_profile
 from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.profiles.resolve import resolve_settings
 from harnesstester.tasks.check import check_task, contract_warnings
 
-DEFAULT_HARNESSES = HarborExecutor.SUPPORTED_HARNESSES
+DEFAULT_HARNESSES = SUPPORTED_HARNESSES
 
 
 @dataclass(frozen=True)

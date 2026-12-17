@@ -1,1 +1,1 @@
-"""Experiment configuration: models, loading, validation and trial expansion."""
+"""Experiment configuration: models, paths, YAML I/O and trial expansion."""

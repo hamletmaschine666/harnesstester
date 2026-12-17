@@ -5,10 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from harnesstester.containers import ContainerResult
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import TrialContext
 from harnesstester.evaluators.build_test import BuildTestEvaluator
-from harnesstester.profiles.resolve import resolve_settings
-from harnesstester.run.records import Score, ScoreStatus
+from harnesstester.loading.settings import resolve_settings
 from tests.conftest import FIXTURES
 from tests.unit.fakes import Call, FakeRunner, make_ctx
 

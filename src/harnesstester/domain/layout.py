@@ -22,28 +22,12 @@ ARTIFACTS_DIR = "artifacts"
 REPORT_FILE = "report.md"
 
 
-def new_run_id(now: datetime | None = None) -> str:
-    return (now or datetime.now(UTC)).astimezone(UTC).strftime(RUN_ID_FORMAT)
+def new_run_id(now: datetime) -> str:
+    return now.astimezone(UTC).strftime(RUN_ID_FORMAT)
 
 
 def experiment_dir(results_dir: Path, experiment: str) -> Path:
     return results_dir / experiment
-
-
-def create_run_dir(results_dir: Path, experiment: str, run_id: str) -> tuple[Path, str]:
-    """Create ``results/<experiment>/<run-id>``; on a clash append ``-2``, ``-3``, ..."""
-    base = experiment_dir(results_dir, experiment)
-    base.mkdir(parents=True, exist_ok=True)
-    candidate, n = run_id, 1
-    while True:
-        path = base / candidate
-        try:
-            path.mkdir()
-        except FileExistsError:
-            n += 1
-            candidate = f"{run_id}-{n}"
-            continue
-        return path, candidate
 
 
 def trial_dir(run_dir: Path, trial_id: str) -> Path:

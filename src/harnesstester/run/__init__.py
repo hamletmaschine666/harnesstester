@@ -1,1 +1,1 @@
-"""Run pipeline, records and results-tree layout."""
+"""Run pipeline: orchestration of executors, evaluators and sinks."""

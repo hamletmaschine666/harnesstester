@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from harnesstester.domain.records import ScoreStatus
 from harnesstester.report.aggregate import (
     STYLE,
     AgentRow,
@@ -12,7 +13,6 @@ from harnesstester.report.aggregate import (
     Stats,
     distribution,
 )
-from harnesstester.run.records import ScoreStatus
 
 SUMMARY_METRICS = [
     "build_ok",

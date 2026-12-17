@@ -12,3 +12,6 @@ HARNESS_VERSIONS: dict[str, str | None] = {
     "openhands": "1.11.0",  # PyPI openhands-ai
     "goose": None,  # GitHub releases were not reachable when pinning; set a tag such as "v1.x.y"
 }
+
+SUPPORTED_HARNESSES: frozenset[str] = frozenset({"opencode", "goose", "openhands", "oracle"})
+"""Harbor 0.28.0 agent names this tool supports (verified with ``harbor run --help``)."""

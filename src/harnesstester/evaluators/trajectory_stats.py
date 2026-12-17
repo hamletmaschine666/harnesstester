@@ -12,9 +12,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, NoSettings, TrialContext
 from harnesstester.evaluators.registry import register
-from harnesstester.run.records import Score, ScoreStatus
 
 
 def _walk(traj: dict[str, Any]) -> list[dict[str, Any]]:

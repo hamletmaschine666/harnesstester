@@ -21,11 +21,11 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from harnesstester.config.paths import ExistingPath
 from harnesstester.containers import Mount, copy_workspace
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
 from harnesstester.parsers.xml import load as load_xml
 from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.run.records import Score, ScoreStatus
 
 POM_NS = "http://maven.apache.org/POM/4.0.0"
 RULES_PACKAGE = "harnesstester.archrules"

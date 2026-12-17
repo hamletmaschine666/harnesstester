@@ -9,15 +9,15 @@ from typing import ClassVar
 import pytest
 from pydantic import BaseModel
 
-from harnesstester.config.loader import LoadedExperiment, load_experiment
 from harnesstester.config.yaml_io import load_yaml
+from harnesstester.domain import layout
+from harnesstester.domain.records import RunRecord, Score, ScoreStatus, TrialRecord, TrialStatus
 from harnesstester.errors import ExitCode
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register, unregister
 from harnesstester.executors.fake import FakeExecutor
-from harnesstester.run import layout
+from harnesstester.loading.experiment import LoadedExperiment, load_experiment
 from harnesstester.run.pipeline import RunResult, evaluate_trials, run_experiment
-from harnesstester.run.records import RunRecord, Score, ScoreStatus, TrialRecord, TrialStatus
 from harnesstester.storage.files import FileStore
 from harnesstester.storage.jsonio import read_model, read_models
 from tests.conftest import FIXTURES

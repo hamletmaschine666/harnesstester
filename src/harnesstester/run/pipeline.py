@@ -19,16 +19,10 @@ from pydantic import BaseModel, ValidationError
 
 from harnesstester import __version__, evaluators
 from harnesstester.config.expand import expand
-from harnesstester.config.loader import LoadedExperiment, load_experiment
 from harnesstester.config.models import AgentSpec
 from harnesstester.config.yaml_io import load_yaml, write_yaml
-from harnesstester.errors import ExitCode
-from harnesstester.evaluators.base import Evaluator, TrialContext
-from harnesstester.executors.base import Executor, RunContext
-from harnesstester.judges.client import scripted_judge_from_env
-from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.run import layout
-from harnesstester.run.records import (
+from harnesstester.domain import layout
+from harnesstester.domain.records import (
     RunRecord,
     Score,
     ScoreStatus,
@@ -36,9 +30,15 @@ from harnesstester.run.records import (
     TrialStatus,
     utcnow,
 )
+from harnesstester.errors import ExitCode
+from harnesstester.evaluators.base import Evaluator, TrialContext
+from harnesstester.executors.base import Executor, RunContext
+from harnesstester.judges.client import scripted_judge_from_env
+from harnesstester.loading.experiment import LoadedExperiment, load_experiment
+from harnesstester.profiles.models import ToolchainProfile
 from harnesstester.secrets_env import find_secrets, mask_tree, merged_environ, secret_values
 from harnesstester.storage.base import ResultSink
-from harnesstester.storage.files import FileStore
+from harnesstester.storage.files import FileStore, create_run_dir
 
 log = logging.getLogger("harnesstester.run")
 
@@ -138,7 +138,9 @@ def run_experiment(
     executor.preflight()  # raises InfraError before anything is written (exit code 3)
     if evaluate:
         preflight_evaluators(loaded)
-    run_dir, run_id = layout.create_run_dir(config.results_dir, config.name, layout.new_run_id(now))
+    run_dir, run_id = create_run_dir(
+        config.results_dir, config.name, layout.new_run_id(now or utcnow())
+    )
     store = FileStore(run_dir)
     all_sinks: list[ResultSink] = [store, *sinks]
 

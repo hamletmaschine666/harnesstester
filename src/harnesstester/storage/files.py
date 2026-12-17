@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from harnesstester.run import layout
-from harnesstester.run.records import RunRecord, Score, TrialRecord
+from harnesstester.domain import layout
+from harnesstester.domain.records import RunRecord, Score, TrialRecord
 from harnesstester.storage.jsonio import read_model, read_models, write_model, write_models
 
 
@@ -52,3 +52,19 @@ class FileStore:
         if not folder.is_dir():
             return {}
         return {p.stem: read_models(Score, p) for p in sorted(folder.glob("*.json"))}
+
+
+def create_run_dir(results_dir: Path, experiment: str, run_id: str) -> tuple[Path, str]:
+    """Create ``results/<experiment>/<run-id>``; on a clash append ``-2``, ``-3``, ..."""
+    base = layout.experiment_dir(results_dir, experiment)
+    base.mkdir(parents=True, exist_ok=True)
+    candidate, n = run_id, 1
+    while True:
+        path = base / candidate
+        try:
+            path.mkdir()
+        except FileExistsError:
+            n += 1
+            candidate = f"{run_id}-{n}"
+            continue
+        return path, candidate

@@ -14,13 +14,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from harnesstester.containers import Mount, copy_workspace
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
 from harnesstester.parsers.coverage import parse_coverage
 from harnesstester.parsers.junit import parse_junit
 from harnesstester.parsers.xml import ReportParseError
 from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.run.records import Score, ScoreStatus
 
 WORKDIR = "/work"
 METRICS_AFTER_BUILD = (

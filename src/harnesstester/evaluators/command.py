@@ -19,9 +19,9 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError,
 
 from harnesstester.config.paths import ExistingPath
 from harnesstester.containers import Mount
+from harnesstester.domain.records import Score
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
-from harnesstester.run.records import Score
 
 WORKSPACE = "/workspace"
 SCRIPT_DIR = "/script"

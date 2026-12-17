@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from harnesstester.containers import ContainerResult
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.arch_rules import (
     ArchRulesEvaluator,
     add_archunit_dependency,
@@ -21,8 +22,7 @@ from harnesstester.evaluators.arch_rules import (
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.command import CommandEvaluator, parse_scores_output
 from harnesstester.evaluators.trajectory_stats import TrajectoryStatsEvaluator, trajectory_figures
-from harnesstester.profiles.resolve import resolve_settings
-from harnesstester.run.records import Score, ScoreStatus
+from harnesstester.loading.settings import resolve_settings
 from tests.conftest import FIXTURES, REPO_ROOT
 from tests.unit.fakes import Call, FakeRunner, make_ctx
 

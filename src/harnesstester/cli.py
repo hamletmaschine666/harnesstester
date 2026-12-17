@@ -11,11 +11,11 @@ import typer
 
 from harnesstester import __version__
 from harnesstester.config.expand import expand, judges_per_trial
-from harnesstester.config.loader import LoadedExperiment, load_experiment
 from harnesstester.errors import ConfigError, ExitCode, InfraError
 from harnesstester.executors.base import Executor
 from harnesstester.executors.fake import FakeExecutor
 from harnesstester.executors.harbor import HarborExecutor
+from harnesstester.loading.experiment import LoadedExperiment, load_experiment
 from harnesstester.storage.base import ResultSink
 
 app = typer.Typer(
@@ -287,7 +287,7 @@ def list_runs(
     results_dir: Annotated[Path, typer.Option(help="Results folder.")] = Path("results"),
 ) -> None:
     """List runs under results/ with status and trial counts."""
-    from harnesstester.run.records import RunRecord
+    from harnesstester.domain.records import RunRecord
     from harnesstester.storage.jsonio import read_model
 
     rows = [("experiment", "run_id", "profile", "status", "trials", "failed", "eval_errors")]

@@ -19,11 +19,11 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from harnesstester.containers import ContainerRunner, DockerRunner, Mount, copy_workspace
+from harnesstester.domain.records import Score, ScoreStatus
 from harnesstester.evaluators.base import Evaluator, TrialContext
 from harnesstester.evaluators.registry import register
 from harnesstester.parsers.junit import parse_junit
 from harnesstester.profiles.models import ToolchainProfile
-from harnesstester.run.records import Score, ScoreStatus
 from harnesstester.tasks.check import ACCEPTANCE_DIR, load_run_toml
 from harnesstester.tasks.models import RunToml
 
