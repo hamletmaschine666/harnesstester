@@ -15,13 +15,11 @@ from harnesstester.compose import services as build_services
 from harnesstester.config.expand import expand, judges_per_trial
 from harnesstester.errors import ConfigError, ExitCode, InfraError
 from harnesstester.executors.harbor_defaults import SUPPORTED_HARNESSES
-from harnesstester.fs import write_text_atomic
 from harnesstester.loading.experiment import LoadedExperiment, load_experiment
 
 app = typer.Typer(
     name="harnesstester",
     help="Run one coding task across agent harnesses x models via Harbor and score the results.",
-    no_args_is_help=True,
     add_completion=False,
 )
 
@@ -54,8 +52,9 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def main(
+    ctx: typer.Context,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging.")] = False,
     version: Annotated[
         bool,
@@ -66,6 +65,22 @@ def main(
         level=logging.DEBUG if verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",
     )
+    if ctx.invoked_subcommand is not None:
+        return
+    host = HostEnvironment.capture()
+    if not host.interactive:
+        typer.echo(ctx.get_help())
+        raise typer.Exit
+    _start_shell(host, "harbor", MongoMode.USE)
+
+
+def _start_shell(host: HostEnvironment, executor: str, mongo: MongoMode) -> None:
+    from harnesstester.tui.shell.main import start
+
+    if executor not in EXECUTORS:
+        typer.echo(f"unknown executor '{executor}' (known: {', '.join(EXECUTORS)})", err=True)
+        _exit(ExitCode.VALIDATION_ERROR)
+    start(host, executor, mongo)
 
 
 def _exit(code: ExitCode) -> NoReturn:
@@ -118,6 +133,20 @@ def _print_plan(loaded: LoadedExperiment, only: str | None = None) -> None:
     typer.echo(f"Agents:      {len({t.agent.slug for t in trials})} x repeats {config.repeats}")
     typer.echo(f"Trials:      {len(trials)}")
     typer.echo(f"Judge calls: {len(trials) * judges} ({len(trials)} trials x {judges} judges)")
+
+
+@app.command()
+def shell(
+    executor: Annotated[
+        str, typer.Option(hidden=True, help="Executor backend (harbor|fake).")
+    ] = "harbor",
+    no_mongo: NoMongoOpt = False,
+) -> None:
+    """Interactive terminal: set up an experiment with suggested defaults, run it, see results.
+
+    Also opens when harnesstester is started without a command in a terminal.
+    """
+    _start_shell(HostEnvironment.capture(), executor, _mongo(no_mongo))
 
 
 @app.command()
@@ -251,24 +280,14 @@ def report(
     format: Annotated[str, typer.Option("--format", help="md or csv.")] = "md",
 ) -> None:
     """Write a comparison report into the run folder and print its path."""
-    from harnesstester.report.aggregate import aggregate
-    from harnesstester.report.csv_export import render_csv
-    from harnesstester.report.markdown import render
-    from harnesstester.storage.duckdb_index import build_index
-    from harnesstester.storage.files import FileStore, load_report_inputs
+    from harnesstester.report.write import write_report
 
     _require_run_dir(run_dir)
-    if format not in ("md", "csv"):
-        typer.echo(f"unknown format '{format}' (md or csv)", err=True)
+    try:
+        path = write_report(run_dir, format)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
         _exit(ExitCode.VALIDATION_ERROR)
-    data = aggregate(*load_report_inputs(FileStore(run_dir)))
-    if format == "md":
-        path = run_dir / "report.md"
-        write_text_atomic(path, render(data))
-    else:
-        path = run_dir / "scores.csv"
-        write_text_atomic(path, render_csv(data))
-    build_index(run_dir)
     typer.echo(str(path))
 
 

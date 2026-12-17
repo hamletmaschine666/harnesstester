@@ -8,6 +8,7 @@ code never looks at the process environment itself.
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -41,6 +42,8 @@ class HostEnvironment:
     home: Path
     host_user: str | None
     """``uid:gid`` of a non-root POSIX user, else ``None``."""
+    interactive: bool = False
+    """Whether stdin and stdout are a terminal (bare ``harnesstester`` then opens the shell)."""
 
     @classmethod
     def capture(cls) -> HostEnvironment:
@@ -53,6 +56,7 @@ class HostEnvironment:
             cwd=cwd,
             home=Path.home(),
             host_user=_host_user(),
+            interactive=sys.stdin.isatty() and sys.stdout.isatty(),
         )
 
 
@@ -85,6 +89,11 @@ def profiles_dir(host: HostEnvironment, config_path: Path, option: Path | None) 
     return find_profiles_dir(config_path, override, fallback=host.cwd)
 
 
+def state_folder(host: HostEnvironment) -> Path:
+    """Where the tool keeps state between runs (SonarQube token, shell history)."""
+    return state_dir(host.merged, host.home)
+
+
 def compose_file(host: HostEnvironment) -> Path:
     return find_compose_file(host.process, host.cwd)
 
@@ -98,7 +107,7 @@ def evaluator_services(host: HostEnvironment) -> EvaluatorServices:
     options = ContainerOptions.from_environ(host.process, host.host_user)
     sonar = SonarServer(
         host.merged,
-        state_file=state_dir(host.merged, host.home) / SONAR_STATE_FILE,
+        state_file=state_folder(host) / SONAR_STATE_FILE,
         compose_file=compose_file(host),
     )
     return EvaluatorServices(

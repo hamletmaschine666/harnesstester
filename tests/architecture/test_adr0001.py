@@ -112,3 +112,36 @@ def test_r3_models_and_dataclasses_are_frozen() -> None:
 def test_allowlists_name_existing_modules() -> None:
     for rel in [*HOST_READERS, *DIRECT_WRITERS]:
         assert (PACKAGE_DIR / rel).is_file(), rel
+
+
+PURE_TERMINAL = ("tui/core/", "tui/views/")
+"""Design §5.1: the terminal's core and views decide and render; only tui/shell does I/O."""
+IO_MODULES = frozenset(
+    {"os", "sys", "io", "subprocess", "shutil", "socket", "pathlib", "tempfile", "threading"}
+)
+IO_BUILTINS = frozenset({"open", "print", "input"})
+
+
+def _io_uses(tree: ast.Module) -> Iterator[tuple[int, str]]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names = [node.module]
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            names = [node.func.id] if node.func.id in IO_BUILTINS else []
+        else:
+            names = []
+        for name in names:
+            if name.split(".")[0] in IO_MODULES | IO_BUILTINS:
+                yield node.lineno, name
+
+
+def test_terminal_core_and_views_do_no_io() -> None:
+    found = [
+        f"{rel}:{line} {name}"
+        for rel, tree in _modules()
+        if rel.startswith(PURE_TERMINAL)
+        for line, name in _io_uses(tree)
+    ]
+    assert not found, "move I/O into harnesstester.tui.shell:\n" + "\n".join(found)

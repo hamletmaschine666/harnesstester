@@ -13,6 +13,8 @@ dependencies = [
     "litellm>=1.80",
     "pymongo>=4.10",
     "duckdb>=1.2",
+    "prompt-toolkit>=3.0.48",
+    "rich>=13",
 ]
 
 [project.scripts]
@@ -27,6 +29,7 @@ dev = [
     "types-defusedxml>=0.7.0.20260504",
     "import-linter>=2.18",
     "pre-commit>=4.7.0",
+    "hypothesis>=6.100",
 ]
 
 [build-system]
@@ -83,12 +86,14 @@ markers = [
 
 [tool.importlinter]
 root_package = "harnesstester"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Layers (ADR 0001 R9): a layer imports only from layers below it"
 type = "layers"
 layers = [
     "harnesstester.cli",
+    "harnesstester.tui",
     "harnesstester.compose",
     "harnesstester.run",
     "harnesstester.loading | harnesstester.report",
@@ -98,6 +103,66 @@ layers = [
     "harnesstester.domain",
     "harnesstester.config",
     "harnesstester.errors | harnesstester.globs | harnesstester.fs",
+]
+
+[[tool.importlinter.contracts]]
+name = "Terminal (design §5.1): shell -> views -> core, never back"
+type = "layers"
+layers = [
+    "harnesstester.tui.shell",
+    "harnesstester.tui.views",
+    "harnesstester.tui.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Terminal core is pure: no adapters, no terminal libraries"
+type = "forbidden"
+source_modules = ["harnesstester.tui.core"]
+forbidden_modules = [
+    "harnesstester.cli",
+    "harnesstester.compose",
+    "harnesstester.run",
+    "harnesstester.loading",
+    "harnesstester.report",
+    "harnesstester.evaluators",
+    "harnesstester.executors",
+    "harnesstester.storage",
+    "harnesstester.infra",
+    "harnesstester.judges",
+    "harnesstester.containers",
+    "harnesstester.tasks",
+    "harnesstester.parsers",
+    "harnesstester.profiles",
+    "harnesstester.secrets_env",
+    "harnesstester.fs",
+    "prompt_toolkit",
+    "rich",
+]
+
+[[tool.importlinter.contracts]]
+name = "Terminal views only render: no adapters, no input library"
+type = "forbidden"
+source_modules = ["harnesstester.tui.views"]
+# Views may use config.yaml_io's dump_yaml, which sits next to a file writer they never call.
+allow_indirect_imports = true
+forbidden_modules = [
+    "harnesstester.cli",
+    "harnesstester.compose",
+    "harnesstester.run",
+    "harnesstester.loading",
+    "harnesstester.report",
+    "harnesstester.evaluators",
+    "harnesstester.executors",
+    "harnesstester.storage",
+    "harnesstester.infra",
+    "harnesstester.judges",
+    "harnesstester.containers",
+    "harnesstester.tasks",
+    "harnesstester.parsers",
+    "harnesstester.profiles",
+    "harnesstester.secrets_env",
+    "harnesstester.fs",
+    "prompt_toolkit",
 ]
 
 [tool.coverage.run]

@@ -54,6 +54,32 @@ uv run harnesstester run experiments/smoke-java-maven.yaml
 uv run harnesstester report results/smoke-java-maven/<run-id>
 ```
 
+## Interactive terminal
+
+Started without a command in a terminal, `harnesstester` opens a shell (also: `harnesstester
+shell`). It sets up an experiment step by step with suggested defaults, runs it and shows the
+results:
+
+```
+> /new                       task, profile, harnesses x models, effort, repeats, concurrency,
+                             evaluators, judges, name; then a summary with a rough cost and
+                             "Write experiments/<name>.yaml? [Y/n]"
+> /set repeats 1             change one field; Tab completes fields and values
+> /run                       validate, confirm the trial count and cost, save, run
+> /runs   /report   /evaluate
+```
+
+Pickers take arrow keys, space (toggle) and Enter; Esc goes back one step, Ctrl-C leaves the
+picker or the wizard and keeps the draft. `/help` lists every command.
+
+Defaults are rules over facts the tool can check, each shown with its reason: the profile whose
+`agent_base_image` matches the task Dockerfile's `FROM`, the medium-tier model of each provider
+that has an API key (tiers by price from LiteLLM's local price table), evaluators that fit the
+task and the running services, judge settings from the newest experiment on the same task.
+Keys are only ever reported as present or missing. Recently used models and the last draft
+(`/new --resume`) are kept in `$XDG_STATE_HOME/harnesstester/shell.json`, the command history
+next to it.
+
 ## Commands
 
 | Command | What it does |
@@ -66,6 +92,7 @@ uv run harnesstester report results/smoke-java-maven/<run-id>
 | `list` | List runs under `results/` with status and trial counts |
 | `sync <run-dir>` | Push a run's JSON documents to MongoDB again |
 | `index <run-dir>` | Build `<run-dir>/index.duckdb` with `trials` and `scores` tables |
+| `shell` | The interactive terminal (also: `harnesstester` without a command, in a terminal) |
 
 `run` asks for confirmation above 6 trials (`$HARNESSTESTER_CONFIRM_TRIALS`) unless `--yes`.
 Before any agent runs, it checks that Docker, MongoDB and the services the evaluators need
@@ -113,6 +140,9 @@ ends with a scan that masks and reports any key value found in the results tree.
 ```
 src/harnesstester/
   cli.py                 Typer CLI (parses options, builds requests)
+  tui/                   interactive terminal: core/ (pure: state, update, commands, wizard
+                         steps, suggestion rules), views/ (rich rendering), shell/ (the only
+                         I/O: facts, pickers, effect performers, the loop)
   compose.py             composition root: reads the host environment, builds services
   fs.py                  atomic file writes (the only place that writes files)
   domain/                run/trial records, results-tree layout (pure)
@@ -134,7 +164,7 @@ experiments/             stock-events-m1 (18 trials), stock-events-open-m1, smok
 prompts/  scripts/       judge rubric and command-evaluator scripts
 infra/docker-compose.yml SonarQube + MongoDB
 tests/unit/              no Docker, no network
-tests/architecture/      ADR 0001 checks (host access, writes, frozen models)
+tests/architecture/      ADR 0001 checks (host access, writes, frozen models, no I/O in tui core)
 tests/integration/       marked `integration`: Docker, SonarQube, MongoDB; no API keys
 ```
 

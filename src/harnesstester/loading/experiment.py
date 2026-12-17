@@ -92,6 +92,21 @@ def read_experiment(
         doc = load_yaml(path)
     except (OSError, YAMLError) as exc:
         raise ConfigError([FieldError(path, "", f"cannot read config: {exc}")]) from exc
+    return read_document(path, doc, profiles_dir=profiles_dir, profile=profile)
+
+
+def read_document(
+    path: Path,
+    doc: YamlDocument,
+    *,
+    profiles_dir: Path | None = None,
+    profile: ToolchainProfile | None = None,
+) -> ExperimentSource:
+    """Like ``read_experiment`` for a config that is not (yet) a file, e.g. an unsaved draft.
+
+    ``path`` is where the config would live: relative paths in it resolve against its folder.
+    """
+    path = path.resolve()
     if not isinstance(doc.data, dict):
         raise ConfigError([FieldError(path, "", "config must be a YAML mapping")])
     data: dict[str, Any] = doc.data
