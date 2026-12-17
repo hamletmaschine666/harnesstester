@@ -25,6 +25,8 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "types-defusedxml>=0.7.0.20260504",
+    "import-linter>=2.18",
+    "pre-commit>=4.7.0",
 ]
 
 [build-system]
