@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn
 
 import typer
 
@@ -16,6 +17,12 @@ from harnesstester.config.expand import expand, judges_per_trial
 from harnesstester.errors import ConfigError, ExitCode, InfraError
 from harnesstester.executors.harbor_defaults import SUPPORTED_HARNESSES
 from harnesstester.loading.experiment import LoadedExperiment, load_experiment
+from harnesstester.loading.overrides import missing_keys, oracle_agent, single_agent
+
+if TYPE_CHECKING:
+    from harnesstester.executors.base import Executor
+    from harnesstester.run.pipeline import RunResult
+    from harnesstester.run.services import RunRequest
 
 app = typer.Typer(
     name="harnesstester",
@@ -92,10 +99,11 @@ def _load(
     host: HostEnvironment,
     profiles_dir: Path | None,
     harnesses: frozenset[str] | None = SUPPORTED_HARNESSES,
+    agents: Sequence[Mapping[str, Any]] | None = None,
 ) -> LoadedExperiment:
     pdir = resolve_profiles_dir(host, path, profiles_dir)
     try:
-        loaded = load_experiment(path, profiles_dir=pdir, harnesses=harnesses)
+        loaded = load_experiment(path, profiles_dir=pdir, harnesses=harnesses, agents=agents)
     except ConfigError as exc:
         for err in exc.errors:
             typer.echo(err.format(), err=True)
@@ -104,6 +112,31 @@ def _load(
     for warning in loaded.warnings:
         typer.echo(f"warning: {warning.format()}", err=True)
     return loaded
+
+
+def _backend(host: HostEnvironment, executor: str) -> Executor:
+    factory = EXECUTORS.get(executor)
+    if factory is None:
+        typer.echo(f"unknown executor '{executor}' (known: {', '.join(EXECUTORS)})", err=True)
+        _exit(ExitCode.VALIDATION_ERROR)
+    return factory(host)
+
+
+def _execute(
+    loaded: LoadedExperiment,
+    request: RunRequest,
+    backend: Executor,
+    host: HostEnvironment,
+    mongo: MongoMode,
+) -> RunResult:
+    from harnesstester.run.pipeline import run_experiment
+
+    try:
+        services = build_services(host, mongo)  # MongoDB down: exit 3 first
+        return run_experiment(loaded, request, backend, services)
+    except InfraError as exc:
+        typer.echo(f"infrastructure error: {exc}", err=True)
+        _exit(ExitCode.INFRA_ERROR)
 
 
 def _require_run_dir(run_dir: Path) -> None:
@@ -186,15 +219,10 @@ def run(
     profiles_dir: ProfilesDirOpt = None,
 ) -> None:
     """Create a run folder, execute all trials, then run evaluators unless --no-eval."""
-    from harnesstester.run.pipeline import run_experiment
     from harnesstester.run.services import RunRequest
 
     host = HostEnvironment.capture()
-    factory = EXECUTORS.get(executor)
-    if factory is None:
-        typer.echo(f"unknown executor '{executor}' (known: {', '.join(EXECUTORS)})", err=True)
-        _exit(ExitCode.VALIDATION_ERROR)
-    backend = factory(host)
+    backend = _backend(host, executor)
     loaded = _load(experiment, host, profiles_dir, backend.SUPPORTED_HARNESSES)
     if only is not None and not expand(loaded.config, only=only):
         slugs = ", ".join(a.slug for a in loaded.config.agents)
@@ -208,13 +236,8 @@ def run(
     if len(trials) > threshold and not yes:
         judges = judges_per_trial(loaded.config)
         typer.confirm(f"Run {len(trials)} trials ({len(trials) * judges} judge calls)?", abort=True)
-    try:
-        services = build_services(host, _mongo(no_mongo))  # MongoDB down: exit 3 first
-        request = RunRequest(only=only, concurrency=concurrency, evaluate=not no_eval)
-        result = run_experiment(loaded, request, backend, services)
-    except InfraError as exc:
-        typer.echo(f"infrastructure error: {exc}", err=True)
-        _exit(ExitCode.INFRA_ERROR)
+    request = RunRequest(only=only, concurrency=concurrency, evaluate=not no_eval)
+    result = _execute(loaded, request, backend, host, _mongo(no_mongo))
     failed = [t.trial_id for t in result.trials if t.status.failed]
     typer.echo(f"Run folder: {result.run_dir}")
     typer.echo(
@@ -222,6 +245,72 @@ def run(
         f"evaluator errors: {result.record.evaluator_errors}"
     )
     _exit(result.exit_code)
+
+
+TRY_EXPERIMENT = Path("experiments") / "hello-world.yaml"
+TRY_MODEL = "anthropic/claude-haiku-5-5"
+TRY_HARNESS = "opencode"
+
+
+@app.command("try")
+def try_it(
+    model: Annotated[str, typer.Option(help="provider/model the agent uses.")] = TRY_MODEL,
+    harness: Annotated[str, typer.Option(help="Agent harness.")] = TRY_HARNESS,
+    oracle: Annotated[
+        bool, typer.Option("--oracle", help="Use the reference solution: no model, no API key.")
+    ] = False,
+    experiment: Annotated[
+        Path, typer.Option(help="Experiment whose agents are replaced.", dir_okay=False)
+    ] = TRY_EXPERIMENT,
+    executor: Annotated[
+        str, typer.Option(hidden=True, help="Executor backend (harbor|fake).")
+    ] = "harbor",
+    no_mongo: NoMongoOpt = False,
+) -> None:
+    """End-to-end check: one small model writes "hello world" (1 trial); prints a verdict.
+
+    Exit 0 when the trial succeeded and every acceptance case passed, else 2.
+    """
+    from harnesstester.run.services import RunRequest
+
+    host = HostEnvironment.capture()
+    path = experiment if experiment.is_absolute() else host.cwd / experiment
+    if not path.is_file():
+        typer.echo(f"{path} not found; run this from the project folder", err=True)
+        _exit(ExitCode.VALIDATION_ERROR)
+    agent = oracle_agent() if oracle else single_agent(harness, model)
+    missing = missing_keys([agent], host.merged)
+    if missing:
+        typer.echo(
+            f"{', '.join(missing)} is not set (environment or .env). Set it, or run "
+            "'harnesstester try --oracle' to check the setup without a model.",
+            err=True,
+        )
+        _exit(ExitCode.VALIDATION_ERROR)
+    backend = _backend(host, executor)
+    loaded = _load(path, host, None, backend.SUPPORTED_HARNESSES, [agent])
+    typer.echo(f"Trying {agent['harness']} x {agent['model']} on {loaded.config.task.name} ...")
+    result = _execute(loaded, RunRequest(), backend, host, _mongo(no_mongo))
+    _exit(_print_verdict(result))
+
+
+def _print_verdict(result: RunResult) -> ExitCode:
+    from harnesstester.report.verdict import verdict
+    from harnesstester.report.write import write_report
+    from harnesstester.storage.files import FileStore
+
+    store = FileStore(result.run_dir)
+    scores = {t.trial_id: store.read_scores(t.trial_id) for t in result.trials}
+    outcome = verdict(result.trials, scores)
+    typer.echo("")
+    for line in outcome.lines:
+        typer.echo(line)
+    typer.echo("")
+    typer.echo(f"Run folder: {result.run_dir}")
+    typer.echo(f"Report:     {write_report(result.run_dir, 'md')}")
+    if result.exit_code is not ExitCode.OK:
+        return result.exit_code
+    return ExitCode.OK if outcome.passed else ExitCode.TRIALS_FAILED
 
 
 @app.command()

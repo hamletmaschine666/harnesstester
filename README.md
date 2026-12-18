@@ -54,6 +54,40 @@ uv run harnesstester run experiments/smoke-java-maven.yaml
 uv run harnesstester report results/smoke-java-maven/<run-id>
 ```
 
+## End-to-end check with a small model
+
+`harnesstester try` is the quickest way to see the whole chain work with a real agent: one
+small model (default `anthropic/claude-haiku-5-5` in `opencode`) gets the
+[`hello-world`](tasks/hello-world) task ("print `Hello, World!`"), one trial, scored by
+`acceptance` and `trajectory_stats` only (no judges, no SonarQube). It costs a fraction of a
+cent and a few minutes, most of them building the image the first time.
+
+```bash
+uv run harnesstester try                                  # needs ANTHROPIC_API_KEY
+uv run harnesstester try --model openai/<model>          # any provider/model; its key is forwarded
+uv run harnesstester try --harness goose
+uv run harnesstester try --oracle --no-mongo              # reference solution: no model, no key
+```
+
+The output looks like this (figures illustrative):
+
+```
+PASS  opencode x anthropic/claude-haiku-5-5
+  trial: succeeded
+  acceptance: 1/1 cases passed
+  usage: 9 steps, $0.0012, 74s
+
+Run folder: results/hello-world/<run-id>
+Report:     results/hello-world/<run-id>/report.md
+```
+
+It runs [`experiments/hello-world.yaml`](experiments/hello-world.yaml) (from the project folder)
+with its agents replaced by the one you chose; `--experiment` picks another config. The key the
+model's provider needs is checked first (exit 1 with a hint when it is missing). Exit code 0
+means the trial succeeded and every acceptance case passed, 2 that it did not, 3 an
+infrastructure error. In the shell, `/try` opens the same experiment and runs it; `/edit agents`
+changes the model.
+
 ## Interactive terminal
 
 Started without a command in a terminal, `harnesstester` opens a shell (also: `harnesstester
@@ -67,6 +101,7 @@ results:
 > /set repeats 1             change one field; Tab completes fields and values
 > /run                       validate, confirm the trial count and cost, save, run
 > /runs   /report   /evaluate
+> /try                       the end-to-end check above, from the shell
 ```
 
 Pickers take arrow keys, space (toggle) and Enter; Esc goes back one step, Ctrl-C leaves the
@@ -92,6 +127,7 @@ next to it.
 | `list` | List runs under `results/` with status and trial counts |
 | `sync <run-dir>` | Push a run's JSON documents to MongoDB again |
 | `index <run-dir>` | Build `<run-dir>/index.duckdb` with `trials` and `scores` tables |
+| `try` | End-to-end check: one small model on the hello-world task, then a pass/fail verdict. `--model`, `--harness`, `--oracle`, `--experiment`, `--no-mongo` |
 | `shell` | The interactive terminal (also: `harnesstester` without a command, in a terminal) |
 
 `run` asks for confirmation above 6 trials (`$HARNESSTESTER_CONFIRM_TRIALS`) unless `--yes`.
@@ -156,11 +192,12 @@ src/harnesstester/
   parsers/               JUnit, JaCoCo and Cobertura parsers
   infra/                 Compose services, SonarQube API client
   storage/               JSON file store, MongoDB sink, DuckDB index
-  report/                aggregation, Markdown and CSV
+  report/                aggregation, Markdown and CSV, the `try` verdict
   containers.py          docker CLI wrapper used by evaluators
 profiles/                java-maven, typescript-npm, python-uv
-tasks/                   stock-events, stock-events-open, smoke-<profile>
-experiments/             stock-events-m1 (18 trials), stock-events-open-m1, smoke and oracle configs
+tasks/                   stock-events, stock-events-open, smoke-<profile>, hello-world
+experiments/             stock-events-m1 (18 trials), stock-events-open-m1, smoke and oracle
+                         configs, hello-world (the `try` check)
 prompts/  scripts/       judge rubric and command-evaluator scripts
 infra/docker-compose.yml SonarQube + MongoDB
 tests/unit/              no Docker, no network

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from harnesstester.tui.core.actions import Action, Ask, Notify, Perform, SelectRun
-from harnesstester.tui.core.commands.base import Args, Command, needs_draft, say
+from harnesstester.tui.core.actions import Action, Ask, Line, Notify, Perform, SelectRun
+from harnesstester.tui.core.commands.base import Args, Command, keep_or_discard, needs_draft, say
 from harnesstester.tui.core.display import RunsView, error
-from harnesstester.tui.core.effects import Purpose, WriteReport
+from harnesstester.tui.core.effects import LoadExperiment, Purpose, WriteReport
 from harnesstester.tui.core.pending import ConfirmRun, PickEvaluators, PickRun
 from harnesstester.tui.core.plans import validate
 from harnesstester.tui.core.state import Session, current_fingerprint
@@ -15,6 +15,7 @@ MISSING = "--missing"
 LATEST = "latest"
 FORMATS = ("md", "csv")
 NO_RUNS = "no runs yet: /run starts one"
+TRY_EXPERIMENT = "hello-world"
 
 
 def plan_run(session: Session, args: Args) -> tuple[Action, ...]:
@@ -34,6 +35,17 @@ def complete_run(session: Session, args: Args) -> tuple[str, ...]:
     if not args:
         return (ONLY,)
     return tuple(a.slug for a in session.draft.agents) if args == (ONLY,) else ()
+
+
+def plan_try(session: Session, args: Args) -> tuple[Action, ...]:
+    if args:
+        return say("usage: /try")
+    found = next((e for e in session.facts.experiments if e.name == TRY_EXPERIMENT), None)
+    if found is None:
+        where = session.facts.experiments_dir
+        return say(f"no {TRY_EXPERIMENT} experiment in {where}; 'harnesstester try' explains")
+    run = Line("/run")
+    return keep_or_discard(session, (Perform((LoadExperiment(found.path, then=(run,)),)),))
 
 
 def plan_runs(session: Session, args: Args) -> tuple[Action, ...]:
@@ -70,6 +82,12 @@ COMMANDS = (
         "save if needed, confirm the cost, run",
         needs_draft(plan_run),
         complete_run,
+    ),
+    Command(
+        "try",
+        "/try",
+        "end-to-end check: open the hello-world experiment (1 small-model trial) and run it",
+        plan_try,
     ),
     Command("runs", "/runs", "recent runs; pick one for /report and /evaluate", plan_runs),
     Command(

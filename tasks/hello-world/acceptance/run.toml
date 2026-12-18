@@ -1,0 +1,6 @@
+# Hidden acceptance test (spec 3.3): runs APP_CMD (the profile's run_cmd) without arguments and
+# compares stdout with fixtures/hello.expected.
+image = "ghcr.io/astral-sh/uv:python3.12-bookworm"
+command = ["sh", "/acceptance/run.sh", "acceptance-result.json"]
+result_file = "acceptance-result.json"
+result_format = "json"

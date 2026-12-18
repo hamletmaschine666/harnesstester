@@ -1,0 +1,17 @@
+# The smallest end-to-end check: one small model on a hello-world task, one trial, no judges and
+# no SonarQube (a fraction of a cent of model use). Run it with `harnesstester try`, which can
+# swap the model or harness without editing this file.
+name: hello-world
+description: End-to-end check with a small model on a hello-world task.
+task: ../tasks/hello-world
+profile: python-uv
+repeats: 1
+concurrency: 1
+timeout_minutes: 10
+agents:
+  - harness: opencode
+    model: anthropic/claude-haiku-5-5
+    env: [ANTHROPIC_API_KEY]
+evaluators:
+  - type: acceptance          # did it print "Hello, World!"
+  - type: trajectory_stats    # steps, tokens, cost

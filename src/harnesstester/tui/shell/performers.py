@@ -124,7 +124,7 @@ def load(effect: LoadExperiment, ctx: Context) -> tuple[Action, ...]:
     data = read_mapping(path)
     if isinstance(data, str):
         return (Failed(data),)
-    return (Loaded(short(path, ctx.sources.cwd), data),)
+    return (Loaded(short(path, ctx.sources.cwd), data, effect.then),)
 
 
 def diff(effect: Diff, ctx: Context) -> tuple[Action, ...]:

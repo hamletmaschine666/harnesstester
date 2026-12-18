@@ -426,3 +426,20 @@ def test_terminal_reads_lines_with_completion() -> None:
 def test_history_file_folder_is_created(tmp_path: Path) -> None:
     io = TerminalIo.with_history_file(Console(file=StringIO()), tmp_path / "s" / "history")
     assert (tmp_path / "s").is_dir() and io.console is not None
+
+
+def test_try_opens_hello_world_and_runs_it(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(project)
+    write_experiment(project, name="hello-world")
+    io = run_script(project, "/try", "", "/quit")
+    assert "✓ opened experiments/hello-world.yaml" in io.text
+    assert "Run 1 trial now?" in [s.title for s in io.asked]
+    assert "1 trials, 0 failed, 0 evaluator errors" in io.text
+    assert list((project / "results" / "hello-world").iterdir())
+
+
+def test_try_without_the_experiment_says_so(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(project)
+    io = run_script(project, "/try", "/try now", "/quit")
+    assert "no hello-world experiment in experiments" in io.text
+    assert "usage: /try" in io.text

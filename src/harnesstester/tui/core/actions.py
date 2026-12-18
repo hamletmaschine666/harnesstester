@@ -139,6 +139,7 @@ class Saved:
 class Loaded:
     path: str
     data: FrozenDict
+    then: tuple[Action, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

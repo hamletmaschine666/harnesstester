@@ -125,7 +125,7 @@ def loaded(session: Session, action: Loaded) -> Outcome:
         pending=None,
     )
     opened = show(fresh, ok(f"opened {action.path}"), hint("/show, /edit, /set, /run"))
-    return replace(opened, follow=validate(fresh, Purpose.QUIET))
+    return replace(opened, follow=action.then or validate(fresh, Purpose.QUIET))
 
 
 def failed(session: Session, action: Failed) -> Outcome:

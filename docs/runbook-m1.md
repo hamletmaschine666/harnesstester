@@ -66,6 +66,18 @@ Expected: all integration tests pass, including the `python-uv` case of
 `test_ac_m1_8_smoke_tasks_and_ac_m1_9_mongo_counts` (it is skipped only when its image cannot be
 pulled). Each run writes to a temporary folder.
 
+Then the hello-world end-to-end check, first with the reference solution, then with a real small
+model (a fraction of a cent; needs `ANTHROPIC_API_KEY`):
+
+```bash
+uv run harnesstester try --oracle
+uv run harnesstester try
+```
+
+Expected: `PASS` and `acceptance: 1/1 cases passed` for both, exit code 0. In the cloud sandbox the
+oracle run could not start (its image is on ghcr.io, see above); the task's solution passed its
+acceptance test when run locally with uv.
+
 ## 4. Check the model IDs (a few cents)
 
 ```bash

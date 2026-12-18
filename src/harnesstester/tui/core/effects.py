@@ -65,6 +65,7 @@ class SaveDraft:
 @dataclass(frozen=True, slots=True)
 class LoadExperiment:
     path: str
+    then: tuple[Action, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

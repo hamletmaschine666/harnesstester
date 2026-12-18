@@ -7,7 +7,7 @@ All errors are collected in one ``ConfigError`` (FR-CFG-1): schema errors and se
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from harnesstester.config.paths import resolve_path
 from harnesstester.config.yaml_io import YamlDocument, load_yaml
 from harnesstester.errors import ConfigError, FieldError
 from harnesstester.executors.harbor_defaults import SUPPORTED_HARNESSES
+from harnesstester.loading.overrides import with_agents
 from harnesstester.loading.settings import resolve_settings
 from harnesstester.profiles.loader import find_profiles_dir, list_profiles, load_profile
 from harnesstester.profiles.models import ToolchainProfile
@@ -194,11 +195,17 @@ def load_experiment(
     profiles_dir: Path | None = None,
     harnesses: Collection[str] | None = DEFAULT_HARNESSES,
     profile: ToolchainProfile | None = None,
+    agents: Sequence[Mapping[str, Any]] | None = None,
 ) -> LoadedExperiment:
-    """Read and validate; ``ConfigError`` with every error found."""
-    check = validate_experiment(
-        read_experiment(path, profiles_dir=profiles_dir, profile=profile), harnesses
-    )
+    """Read and validate; ``ConfigError`` with every error found.
+
+    ``agents`` replaces the config's agents before validation (``harnesstester try``).
+    """
+    source = read_experiment(path, profiles_dir=profiles_dir, profile=profile)
+    if agents is not None:
+        doc = YamlDocument(with_agents(source.data, agents))
+        source = read_document(path, doc, profiles_dir=profiles_dir, profile=profile)
+    check = validate_experiment(source, harnesses)
     if check.loaded is None:
         raise ConfigError(list(check.errors))
     return check.loaded
